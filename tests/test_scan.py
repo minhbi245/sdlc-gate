@@ -204,6 +204,9 @@ PLACEHOLDERS = [
     "errors.add(" + quoted(PASS_NAME) + ", " + quoted("Invalid credentials") + ")",
     assign("k" + "ey", "hashlib.sha256(data).hexdigest()", " = "),
     "items.sort(" + assign("k" + "ey", "operator.itemgetter(0))"),
+    assign("ANTHROPIC_API_" + "KEY", "sk" + "-ant-api03-" + "xxxx"),
+    assign("GITHUB_" + "TOKEN", "gh" + "p_" + "XXXX"),
+    assign("AWS_SECRET_ACCESS_" + "KEY", "AK" + "IA" + "0" * 16),
 ]
 
 

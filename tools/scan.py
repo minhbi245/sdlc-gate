@@ -305,6 +305,7 @@ def is_placeholder(value):
         or value.lower() in PLACEHOLDER_VALUES
         or bool(PLACEHOLDER_SHAPES.search(value))
         or bool(PLACEHOLDER_WORDS.search(value))
+        or bool(FILLER_TOKEN.fullmatch(value))
     )
 
 
