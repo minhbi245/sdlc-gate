@@ -22,16 +22,15 @@ Two limits in short: **it does not check apps yet**, and **features stop after t
 | Python 3.9 or later | `python3 --version` | `Python 3.9` or higher |
 | Codex, signed in with your own account | `codex login status` | `Logged in ...` |
 | GitHub CLI, signed in. Needed for issue numbers and for the push command at the end | `gh auth status` | `Logged in to github.com` |
-| The AgentKit skills `ak-test` and `ak-fix` | `ls ~/.claude/skills` | Both names are in the list |
-
-Node 22 or later is needed only for the sample below.
+| The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit; without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list |
+| Node 22 or later, only for the sample in step 5 | `node --version` | `v22` or higher |
 
 ## 2. Install
 
 Do this in a terminal. Local sessions of the Desktop app use the same installation.
 
 ```sh
-claude plugin marketplace add minhbi245/sdlc-gate#v0.1.0-preview.1
+claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#v0.1.0-preview.1
 claude plugin install sdlc@sdlc-gate
 claude plugin list
 ```
@@ -44,7 +43,7 @@ The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.1`. The part after `
 
 ## 3. Check the setup
 
-In a Claude Code session, inside a repo, type:
+If you want to try the sample, make it first with the commands in step 5, then come back here. In a Claude Code session, inside the sample or your own repo, type:
 
 ```
 /sdlc:doctor
@@ -99,10 +98,10 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `verify.program` | How to run your program. Leave it out for an app: verify is then BLOCKED and you get a draft |
 | `verify.usage`, `verify.examples` | Tell Codex the options and the exact output, so it can write the expected lines |
 | `risky_paths` | A change here stops the ticket for a person |
-| `never_read` | Never opened, never sent. Dotenv and key files are always on this list |
+| `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for what Claude itself reads |
 | `codex` | Model and effort for the review. Use a model your account has |
 
-For Python there is `examples/config.python.json`. It uses a small runner that comes with the plugin, so you need no extra package.
+For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package.
 
 ## 5. First run
 
@@ -120,10 +119,13 @@ git commit -m "chore: sample"
 git remote add origin ../origin.git
 git push -u origin main
 node report.js --name "Ann Lee"
-claude
 ```
 
-The program prints `Name: Ann`. The bug: the second word is lost.
+The program prints `Name: Ann`. The bug: the second word is lost. Now start Claude Code in the same folder:
+
+```sh
+claude
+```
 
 | You type | You see |
 |---|---|
@@ -187,7 +189,11 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 - **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection.
 - Nothing else, apart from what your `commands.setup` downloads. The plugin has no server and sends no usage data. It never pushes, opens a pull request or merges.
 
-Dotenv files, keys and everything in `never_read` are left out. What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
+Dotenv files, keys and everything in `never_read` are left out of what the plugin sends to Codex, and the sandbox closes them to your tests and your program. That is the firm promise.
+
+For what Claude itself reads there is a second net: while a ticket is open, a hook refuses commands and searches that would read such a file. It is not a guarantee. Keep secret files out of the repo and in `.gitignore`.
+
+What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
 Your tests and your program run in a macOS sandbox: no network, no writes outside a temporary folder, and no reading of your home folder apart from the folders of the tools they run, such as a Node installed there. The commands Claude types itself while it works follow your normal Claude Code permissions.
 
@@ -195,7 +201,7 @@ Your tests and your program run in a macOS sandbox: no network, no writes outsid
 
 ```sh
 claude plugin marketplace remove sdlc-gate
-claude plugin marketplace add minhbi245/sdlc-gate#<new tag>
+claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#<new tag>
 claude plugin install sdlc@sdlc-gate
 ```
 
@@ -214,6 +220,9 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - Checking web, mobile and desktop apps.
 - Push, pull request and CI. A person does these.
 - macOS only. Claude Code only. Codex is the only reviewer, and AgentKit the only set of work skills.
+- A source file that your test command names, such as `node --check report.js`, is frozen: a bug in that file stops for a person.
+- If you start Claude Code through a symlink to a subfolder of the repo, the hook does not check commands.
+- `pretest` and `posttest` scripts in `package.json` are not followed, so the files they name are not frozen.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
 - Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
 

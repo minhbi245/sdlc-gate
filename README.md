@@ -10,7 +10,7 @@ Two limits:
 ## Install
 
 ```sh
-claude plugin marketplace add minhbi245/sdlc-gate#v0.1.0-preview.1
+claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#v0.1.0-preview.1
 claude plugin install sdlc@sdlc-gate
 ```
 
