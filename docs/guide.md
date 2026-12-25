@@ -54,6 +54,7 @@ Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` befo
 These may stay open:
 - `gh` and `branch protection`: you can still work from a sentence, and you get no push command at the end.
 - `config on the base`: until you have done step 4.
+- `never_read`, `risky_paths` and `frozen_paths`: one line for each entry in your config, with the number of files it covers. `covers no file now` is fine if such files may come later. If you expected files there, check how the entry is written, see step 4.
 - `other commands called sdlc or ok`: rename them, or type `/sdlc:sdlc` and `/sdlc:ok`.
 
 Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
@@ -101,7 +102,22 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for what Claude itself reads |
 | `codex` | Model and effort for the review. Use a model your account has |
 
-For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package.
+How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
+
+| You write | It covers |
+|---|---|
+| `private` | Every file or folder with this name, at any depth, with everything in it |
+| `./private` | The same, only at the root of the repo |
+| `private/` | Only folders with this name, at any depth, with everything in them |
+| `db/migrations` | This path from the root of the repo, with everything in it |
+| `**/db/migrations` | This path at any depth |
+| `private/*` or `private/**` | Everything in the folder `private` at the root |
+| `*.pem` | Every name that ends in `.pem`, at any depth. `*` stands for any part of one name |
+| `src/**/keys` | `keys` at any depth below `src` |
+
+Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a backslash, `?`, `!`, brackets or braces is refused, and the message says what to write.
+
+For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
 
 ## 5. First run
 
@@ -177,6 +193,7 @@ Going back never erases a failed run or a used review round.
 | verify FAIL | The ticket goes back to the code once. After two failures, or two review rounds, it stops for you. Read `verify/` in the state folder |
 | verify BLOCKED | Something could not be checked. The PR text is a draft: it starts with the criteria that were not verified, and "Checks a person must do" says what to try by hand |
 | It touches a risky, frozen or existing test file | A person takes over. This preview does not do it |
+| A Codex launch is still running | Wait until it ends, or until the time the message names. Then ask Claude to go on |
 | The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
 | Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
 
@@ -191,7 +208,7 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 
 Dotenv files, keys and everything in `never_read` are left out of what the plugin sends to Codex, and the sandbox closes them to your tests and your program. That is the firm promise.
 
-For what Claude itself reads there is a second net: while a ticket is open, a hook refuses commands and searches that would read such a file. It is not a guarantee. Keep secret files out of the repo and in `.gitignore`.
+For what Claude itself reads there is a second net: while a ticket is open, a hook refuses commands and searches that would read such a file. It is not a guarantee: a broad command such as `find` with `grep`, or a script, can still read one, and `.gitignore` does not prevent that. The safest place for a secret file is outside the repo folder.
 
 What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
