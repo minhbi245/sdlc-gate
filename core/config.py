@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from core import guard
 from core.result import Refused
 
 PATH = ".sdlc/config.json"
@@ -40,6 +41,19 @@ def _patterns(value, name, required=False):
         if any(mark in item for mark in "{[") or item.startswith("!"):
             _bad("%s uses {, [ or !, which are not supported: %s" % (name, item))
     return _strings(value, name, required)
+
+
+def _covering(value, name):
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(line, str) for line in value):
+        _bad("%s must be a list of strings" % name)
+    for line in value:
+        try:
+            guard.meaning(line)
+        except guard.BadLine as problem:
+            _bad("%s has the line %s, which is refused: %s" % (name, json.dumps(line), problem))
+    return value
 
 
 def _text(value, name, required=True):
@@ -82,9 +96,9 @@ def parse(raw):
         "junit": junit,
         "minutes": _minutes(commands.get("minutes"), 10, "commands.minutes"),
         "test_paths": _patterns(data.get("test_paths"), "test_paths", required=True),
-        "frozen_paths": _patterns(data.get("frozen_paths"), "frozen_paths"),
-        "risky_paths": _patterns(data.get("risky_paths"), "risky_paths"),
-        "never_read": _patterns(data.get("never_read"), "never_read"),
+        "frozen_paths": _covering(data.get("frozen_paths"), "frozen_paths"),
+        "risky_paths": _covering(data.get("risky_paths"), "risky_paths"),
+        "never_read": _covering(data.get("never_read"), "never_read"),
         "allowed_tools": _strings(data.get("allowed_tools"), "allowed_tools", required=True),
         "program": program,
         "usage": _text(verify.get("usage"), "verify.usage", required=bool(program)),

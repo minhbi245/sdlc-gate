@@ -443,6 +443,22 @@ class Runner(Hardening):
         self.assertEqual(self.world.state()["phase"], "stopped")
 
 
+class NamedSource(Hardening):
+    world_options = {
+        "edit_config": lambda data: data["commands"].update(
+            test="node --check report.js && node --test --test-reporter=junit "
+            "--test-reporter-destination=\"$SDLC_OUT/junit.xml\" 'test/**/*.test.js'"
+        )
+    }
+    stage = "tested"
+
+    def test_the_stop_names_the_file_and_why_it_cannot_change(self):
+        self.write_fix()
+        self.built()
+        reason = self.refused("gates")["reason"]
+        self.assertIn("report.js: the test command names this file, so a ticket cannot change it", reason)
+
+
 class NamedFiles(unittest.TestCase):
     def test_every_base_file_named_by_a_command_is_found(self):
         files = {"tools/a.sh", "build.mk", "tools/runner.py", "setup.mjs", "scripts/t.js", "run.sh", "report.py"}
@@ -494,8 +510,9 @@ class Searches(WorldTest):
     def test_a_search_is_allowed_where_no_secret_file_is(self):
         self.world.write(".git/info/exclude", "node_modules/\n")
         self.world.write("node_modules/pkg/deep/.npmrc", "x\n")
-        for text in ("grep -rn X .", "rg X", "grep -r x deploy", "grep X report.js"):
+        for text in ("rg X", "grep -r x deploy", "grep X report.js", "grep -rn X . --exclude-dir=node_modules"):
             self.assertIsNone(self.command(text), text)
+        self.assertIn("--exclude='.npmrc'", self.command("grep -rn X ."))
         self.assertIsNone(self.denied("Grep", pattern="x", path="deploy"))
 
     def test_a_recursive_search_over_a_secret_file_is_refused_with_the_way_out(self):
@@ -1056,21 +1073,23 @@ class Small(unittest.TestCase):
         data = b'<testsuites><testcase name="a" classname="test" file="/t/tree/test/x.js"/></testsuites>'
         self.assertEqual(junit.parse(data, "/t/tree")[0].key, ((), "test", "a", "test/x.js"))
 
-    def test_tests_in_folders_without_an_init_file_are_found(self):
+    def test_tests_below_a_folder_without_an_init_file_are_named_and_not_run(self):
         top = self.folder()
         case = "import unittest\n\nclass %s(unittest.TestCase):\n    def test_%s(self):\n        pass\n"
         for path, name in (("tests/test_a.py", "a"), ("tests/sub/test_b.py", "b"), ("tests/sub/deep/test_c.py", "c")):
             (top / path).parent.mkdir(parents=True, exist_ok=True)
             (top / path).write_text(case % (name.upper(), name))
-        for package in (False, True):
-            if package:
-                (top / "tests" / "__init__.py").write_text("")
+        for packages, wanted in ((False, ["test_a"]), (True, ["test_a", "test_b", "test_c"])):
+            if packages:
+                for folder in ("tests", "tests/sub", "tests/sub/deep"):
+                    (top / folder / "__init__.py").write_text("")
             out = top / "out.xml"
-            subprocess.run(
+            done = subprocess.run(
                 [sys.executable, str(ROOT / "core" / "runners" / "unittest_junit.py"), "-s", "tests", "-o", str(out)],
                 cwd=str(top), check=True, capture_output=True,
             )
-            self.assertEqual(sorted(c.name for c in junit.parse(out.read_bytes())), ["test_a", "test_b", "test_c"])
+            self.assertEqual(sorted(c.name for c in junit.parse(out.read_bytes())), wanted)
+            self.assertEqual(b"not run: tests/sub/test_b.py" in done.stderr, not packages)
 
 
 if __name__ == "__main__":

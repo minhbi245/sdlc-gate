@@ -153,7 +153,7 @@ def start(repo, words):
 
 
 def _resume(repo, ticket):
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         never_switched = state["phase"] == "intake" and state["head"] == state["base"]
         if never_switched and not repo.ok("show-ref", "--verify", "--quiet", "refs/heads/" + state["branch"]):
@@ -308,7 +308,7 @@ def _settle(repo, ticket, step):
 
 def intake(repo, path):
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require(repo, ticket, ("intake", "proposal"))
         data = read_input(repo, path, "intake")
@@ -336,7 +336,7 @@ def intake(repo, path):
 
 def answers(repo, path):
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require(repo, ticket, ("answers",))
         data = read_input(repo, path, "answers")
@@ -366,7 +366,7 @@ def raise_tier(repo, tier):
     if tier not in (2, 3, 4):
         raise Refused("raise takes --tier 2, 3 or 4. A tier is never lowered.")
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require_branch(repo, state)
         repo.require_clean()
@@ -400,7 +400,7 @@ def _after(stamp, made_at):
 
 def approve(repo, session_id, args, env, said, cwd):
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         if (args or "").strip():
             raise Refused("/ok takes no text. To change the proposal, write the change without /ok.")

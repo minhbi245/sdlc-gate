@@ -104,6 +104,49 @@ class DiffPaths(unittest.TestCase):
         self.assertTrue(guard.matches("src/auth/a\nb.js", ["src/auth/**"]))
 
 
+class ShellStrings(unittest.TestCase):
+    AFTER = "# a new comment\necho done # and another\n"
+
+    def test_a_comment_after_a_text_over_two_lines_with_an_apostrophe_is_found(self):
+        scripts = {
+            "report.sh": 'usage="usage: report.sh --name TEXT\n  prints one line, doesn\'t trim"\n',
+            "double": 'a="it\'s\nhere"\n',
+            "single": "a='a \"quote\nit'\"'\"'s here'\n",
+            "ansi": "a=$'it\\'s\nhere'\n",
+            "here": "cat <<EOF\nit's\n# not one\nEOF\n",
+            "substitution": 'a="$(\n  echo "doesn\'t"\n)"\n',
+            "nested": 'a="$(printf \'%s\' "$(echo "it\'s\n)")")"\n',
+            "case": 'a="$(case $1 in x) echo "it\'s\n" ;; esac)"\n',
+            "backticks": 'a="`echo "it\'s\n"`"\n',
+            "arithmetic": 'a="$((1 << 2)) it\'s\n"\n',
+        }
+        for name, text in scripts.items():
+            found, unknown = comments.check(name + ".sh", text + self.AFTER, set(range(1, 40)), False)
+            first = text.count("\n") + 1
+            path = name + ".sh"
+            self.assertEqual((found, unknown), (["%s:%d" % (path, first), "%s:%d" % (path, first + 1)], False), name)
+
+    def test_a_line_of_a_text_that_starts_with_a_mark_is_no_comment(self):
+        self.assertEqual(problems("a.sh", 'a="\n# inside the text\n"\n'), (0, False))
+
+    def test_a_quote_that_never_ends_is_unchecked(self):
+        for text in ('a="x\n# y\n', "a='x\n# y\n", "a=$'x\n# y\n", 'a="$(x\n# y\n', "a=`x\n# y\n"):
+            self.assertEqual(problems("a.sh", text), (0, True), text)
+
+    def test_words_and_marks_that_open_nothing_leave_the_script_checked(self):
+        for text in ("a=$(echo case)\n", "a=$(grep case f)\n", "echo `ls # in ticks`\n", "x=$((1 << BITS))\n",
+                     "a=$(case $1 in\n  x) echo y\nesac)\n"):
+            found, unknown = comments.check("a.sh", text + self.AFTER, set(range(1, 40)), False)
+            self.assertFalse(unknown, text)
+            self.assertIn("a.sh:%d" % (text.count("\n") + 1), found, text)
+
+    def test_a_here_document_opened_inside_a_substitution_that_closes_first_is_unchecked(self):
+        self.assertEqual(problems("a.sh", "a=$(cat <<EOF)\nit's\nEOF\n# y\n"), (0, True))
+
+    def test_an_ignore_file_is_not_read_as_a_shell_program(self):
+        self.assertEqual(problems(".gitignore", "it's/\n\"x\n# why\nb # part of the name\n"), (1, False))
+
+
 class Guard(unittest.TestCase):
     def test_built_in_names_apply_without_config_and_ignore_case(self):
         for path in (".env", "a/.ENV.local", "x/id_rsa", "secrets/a", "k/server.PEM"):

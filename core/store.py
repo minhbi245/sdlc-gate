@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 
 from core.result import Refused, Unchecked
 
@@ -16,6 +17,41 @@ def now():
 def digest(value):
     raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def live(state):
+    attempt = state.get("pending")
+    if not attempt or not attempt.get("pid") or time.time() >= _until(attempt):
+        return None
+    try:
+        os.kill(attempt["pid"], 0)
+    except ProcessLookupError:
+        return None
+    except OSError:
+        return attempt
+    return attempt
+
+
+def _until(attempt):
+    return attempt.get("started", 0) + attempt.get("minutes", 20) * 60 + 60
+
+
+def _clock(seconds):
+    return time.strftime("%H:%M:%S", time.localtime(seconds))
+
+
+def running(attempt):
+    return (
+        "A Codex launch of the %s step is still running for this ticket, since %s (process %s)."
+        % (attempt.get("step", "review"), _clock(attempt.get("started", 0)), attempt["pid"])
+    )
+
+
+def wait_for(attempt):
+    return (
+        "Wait for it. Every step that changes the ticket, back included, is possible again when it ends or when its "
+        "time limit is over, at %s." % _clock(_until(attempt))
+    )
 
 
 def write_atomic(path, data):
@@ -55,11 +91,19 @@ class Ticket:
             out.write(json.dumps(row) + "\n")
 
     @contextlib.contextmanager
-    def lock(self):
+    def change(self):
+        with self.lock():
+            attempt = live(self.state)
+            if attempt:
+                raise Refused("%s %s" % (running(attempt), wait_for(attempt)))
+            yield self
+
+    @contextlib.contextmanager
+    def lock(self, wait=False):
         self.dir.mkdir(parents=True, exist_ok=True)
         with open(self.dir / "lock", "a") as handle:
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 raise Refused("Another command is working on this ticket. Run this again when it has finished.")
             try:

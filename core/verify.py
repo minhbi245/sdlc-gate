@@ -104,7 +104,7 @@ def _send_back(repo, ticket, reason, say=None):
 
 def run(repo):
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require(repo, ticket, ("verify", "finish"))
         cfg = context.settings(repo, state)

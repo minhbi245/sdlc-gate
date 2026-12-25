@@ -75,7 +75,7 @@ def run_suite(box, cfg, tree, label):
 
 def red(repo, path):
     ticket = _current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         advice = (
             "Fix what `reason` names and keep exactly one commit on top of the base: git commit --amend, or, if there "
@@ -118,7 +118,9 @@ def _red(repo, ticket, cfg, head, path):
         )
     with sandbox.Box(repo, cfg, logs=ticket.dir / "logs") as box:
         tree = box.tree(state["base"], head, only=[name])
-        _, cases, _ = run_suite(box, cfg, tree, "on the old code")
+        _, cases, output = run_suite(box, cfg, tree, "on the old code")
+    if not cases:
+        raise Refused("No test ran on the old code, so the red test did not run. Last lines:\n" + output)
     for wanted in names:
         case = junit.one(cases, wanted)
         if case is None:
@@ -168,7 +170,7 @@ def require_other_family(models, reviewer_family):
 
 def built(repo, path):
     ticket = _current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         advice = "Fix what `reason` names, commit it if the fix is in the code, then run sdlc-gate built again."
         with _way_on(ticket, advice):
@@ -291,7 +293,7 @@ def _compare_suites(repo, ticket, old_cases, new_cases, code, output):
 
 def gates(repo):
     ticket = _current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require(repo, ticket, ("gates", "review"))
         cfg = context.settings(repo, state)

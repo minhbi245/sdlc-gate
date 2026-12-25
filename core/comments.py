@@ -77,6 +77,7 @@ DIRECTIVES = {
     "shell": (r"shellcheck(?:\s+(?:disable=SC\d+(?:,SC\d+)*|enable=[\w\-]+|source=\S+|source-path=\S+|shell=\w+))+",),
     "yaml": (r"yaml-language-server:\s*\$schema=\S+", r"yamllint (?:disable|enable)(?:-line|-file)?(?:\s+rule:[\w\-]+)*"),
     "toml": (r":schema\s+\S+",),
+    "ignore": (),
     "html": (r"\[if\b[^\]]*\]>.*<!\[endif\]", r"<!\[endif\]", r"\[if\b[^\]]*\]><!"),
     "css": (
         r"stylelint-(?:disable|enable)(?:-next-line|-line)?(?:\s+%s)?" % _NAMES,
@@ -98,7 +99,7 @@ def kind_of(path, text):
     if name.endswith(DATA_SUFFIXES) or name in DATA_NAMES:
         return "data"
     if name in (".gitignore", ".dockerignore", ".npmignore", ".editorconfig"):
-        return "shell"
+        return "ignore"
     first = text.split("\n", 1)[0]
     if first.startswith("#!"):
         if "python" in first:
@@ -265,27 +266,62 @@ def _arithmetic_end(text, at):
     return None
 
 
-def _shell(text):
-    found, at, waiting = [], 0, []
+def _shell_text(text, at, found, mark):
     while at < len(text):
+        if text[at] == "\\":
+            at += 2
+        elif text[at] == mark:
+            return at + 1
+        elif mark == '"' and text.startswith("$((", at) and _arithmetic_end(text, at + 1):
+            at = _arithmetic_end(text, at + 1)
+        elif mark == '"' and text.startswith("$(", at):
+            at = _shell_code(text, at + 2, found, ")")
+        elif mark == '"' and text[at] == "`":
+            at = _shell_code(text, at + 1, found, "`")
+        else:
+            at += 1
+        if at is None:
+            return None
+    return None
+
+
+def _shell_code(text, at, found, closing):
+    waiting, depth, cases = [], 0, 0
+    while at is not None and at < len(text):
         char = text[at]
+        if closing == "`" and char == "`":
+            return at + 1
+        if closing == ")" and char == ")" and not depth and not cases:
+            return None if waiting else at + 1
         arithmetic = None
-        if text.startswith("((", at):
-            arithmetic = _arithmetic_end(text, at)
+        if text.startswith(("((", "$(("), at):
+            arithmetic = _arithmetic_end(text, at + text.startswith("$((", at))
         if arithmetic:
             at = arithmetic
         elif char == "\\":
             at += 2
         elif text.startswith("$'", at):
-            at = _quoted(text, at + 1, "'", lines=True)
+            at = _shell_text(text, at + 2, found, "'")
         elif char == "'":
             end = text.find("'", at + 1)
-            at = len(text) if end < 0 else end + 1
+            at = None if end < 0 else end + 1
         elif char == '"':
-            at = _quoted(text, at, '"') if '"' in text[at + 1 :] else len(text)
-        elif char == "#" and (at == 0 or text[at - 1] in " \t\n;|&()"):
+            at = _shell_text(text, at + 1, found, '"')
+        elif text.startswith("$(", at):
+            at = _shell_code(text, at + 2, found, ")")
+        elif char == "`":
+            at = _shell_code(text, at + 1, found, "`")
+        elif char in "()":
+            depth += 1 if char == "(" else -1 if depth else 0
+            at += 1
+        elif closing and _word(text, at) in ("case", "esac"):
+            cases = max(0, cases + (1 if _word(text, at) == "case" else -1))
+            at += 4
+        elif char == "#" and (at == 0 or text[at - 1] in " \t\n;|&()" or closing == text[at - 1] == "`"):
             end = text.find("\n", at)
             end = len(text) if end < 0 else end
+            if closing == "`" and 0 <= text.find("`", at) < end:
+                end = text.find("`", at)
             found.append((at, end))
             at = end
         elif text.startswith("<<<", at):
@@ -307,7 +343,24 @@ def _shell(text):
                 at = end.end()
         else:
             at += 1
-    return None if waiting else _spans(text, found)
+    return None if closing or waiting else at
+
+
+def _word(text, at):
+    before = text[max(0, at - 200) : at].rstrip(" \t")
+    if before and before[-1] not in "\n;|&(){`!" and not re.search(r"(?<![\w\-])(?:then|do|else|elif|if|while|until|time)\Z", before):
+        return None
+    found = re.match(r"(?:case|esac)(?![\w\-./=])", text[at : at + 5])
+    return found.group(0) if found else None
+
+
+def _shell(text):
+    found = []
+    return None if _shell_code(text, 0, found, None) is None else _spans(text, found)
+
+
+def _ignore_lines(text):
+    return [(number, number, line) for number, line in enumerate(text.split("\n"), 1) if line.startswith("#")]
 
 
 def _hash_lines(text, kind):
@@ -372,6 +425,8 @@ def comments_in(kind, text):
         return _python(text)
     if kind == "shell":
         return _shell(text)
+    if kind == "ignore":
+        return _ignore_lines(text)
     if kind in ("yaml", "toml"):
         return _hash_lines(text, kind)
     if kind == "html":

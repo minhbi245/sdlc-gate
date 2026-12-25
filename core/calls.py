@@ -13,28 +13,14 @@ def seen(state):
     return state["phase"], state["head"], state["generation"]
 
 
-def _running(attempt, cfg):
-    if time.time() - attempt.get("started", 0) > cfg["codex_minutes"] * 60 + 60 or not attempt.get("pid"):
-        return False
-    try:
-        os.kill(attempt["pid"], 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
-
-
 def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, count=None, uncount=None):
     guard.require_no_secret(prompt, "the text for Codex")
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         if seen(state) != built_from:
             raise Refused("The ticket moved while this step was being prepared. Run it again.")
         lost = state.get("pending")
         if lost:
-            if _running(lost, cfg):
-                raise Refused("A Codex launch for this ticket is still running (process %s). Wait for it." % lost["pid"])
             ticket.audit(step, "took over the lost launch %s" % lost["id"])
         if state["failed_launches"] >= LAUNCH_LIMIT:
             raise Refused("Codex failed %d times on this ticket, which is the limit. A person takes over." % LAUNCH_LIMIT)
@@ -46,6 +32,7 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
             "generation": state["generation"],
             "pid": os.getpid(),
             "started": time.time(),
+            "minutes": cfg["codex_minutes"],
         }
         state["pending"] = attempt
         if count:
@@ -60,7 +47,7 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
     except Refused:
         _failed(ticket, attempt, step, None)
         raise
-    with ticket.lock():
+    with ticket.lock(wait=True):
         state = ticket.state
         if (
             state.get("pending") != attempt
@@ -84,12 +71,13 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
 
 
 def _failed(ticket, attempt, step, uncount):
-    with ticket.lock():
+    with ticket.lock(wait=True):
         state = ticket.state
-        if state.get("pending") == attempt:
+        pending = state.get("pending") == attempt
+        if pending:
             state.pop("pending")
         state["failed_launches"] += 1
-        if uncount:
+        if uncount and pending:
             uncount(state)
         ticket.save()
         ticket.audit(step, "launch %s failed" % attempt["id"])

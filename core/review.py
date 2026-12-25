@@ -192,37 +192,30 @@ def _apply(repo, ticket, record):
 
 def run(repo):
     ticket = store.current(repo)
-    state = ticket.state
-    context.require(repo, ticket, ("review",))
-    cfg = context.settings(repo, state)
-    gates = state.get("gates")
-    if not gates or gates["binding"] != context.binding(state):
-        raise Refused("The checks have not passed at this commit. Run sdlc-gate gates.")
-    if state["verify_failures"] >= 2:
-        with ticket.lock():
+    with ticket.change():
+        state = ticket.state
+        context.require(repo, ticket, ("review",))
+        cfg = context.settings(repo, state)
+        gates = state.get("gates")
+        if not gates or gates["binding"] != context.binding(state):
+            raise Refused("The checks have not passed at this commit. Run sdlc-gate gates.")
+        if state["verify_failures"] >= 2:
             context.stop_ticket(ticket, "review", "verify has failed twice")
-        raise Refused("verify has failed twice; stopped for a person")
-    if state["review_rounds"] >= ROUNDS:
-        with ticket.lock():
-            history = ticket.state.get("reviews") or [{"findings": []}]
+            raise Refused("verify has failed twice; stopped for a person")
+        if state["review_rounds"] >= ROUNDS:
+            history = state.get("reviews") or [{"findings": []}]
             _stop(ticket, history[-1]["findings"])
-    built_from = calls.seen(state)
-    digest = diffs.diff_digest(repo, state["base"], state["head"])
-    history = state.get("reviews", [])
-
-    def stored(current):
-        wanted = (digest, current["proposal"]["digest"])
-        return [r for r in current.get("reviews", []) if (r["diff"], r["proposal"]) == wanted]
-
-    if stored(state):
-        with ticket.lock():
-            if calls.seen(ticket.state) != built_from:
-                raise Refused("The ticket moved while this step was being prepared. Run it again.")
-            record = stored(ticket.state)[-1]
-            record["binding"] = context.binding(ticket.state)
+        built_from = calls.seen(state)
+        digest = diffs.diff_digest(repo, state["base"], state["head"])
+        history = state.get("reviews", [])
+        stored = [r for r in history if (r["diff"], r["proposal"]) == (digest, state["proposal"]["digest"])]
+        if stored:
+            record = stored[-1]
+            record["binding"] = context.binding(state)
             return _apply(repo, ticket, record)
-    earlier = history[-1]["findings"] if history else []
-    number = state["review_rounds"] + 1
+        earlier = history[-1]["findings"] if history else []
+        number = state["review_rounds"] + 1
+        text, binary = pack(repo, state, earlier, number)
 
     def count(current):
         if current["review_rounds"] != number - 1:
@@ -231,8 +224,6 @@ def run(repo):
 
     def uncount(current):
         current["review_rounds"] -= 1
-
-    text, binary = pack(repo, state, earlier, number)
 
     def accept(current, value):
         findings, cleared = judge(value, earlier, number)

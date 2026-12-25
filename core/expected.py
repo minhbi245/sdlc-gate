@@ -150,41 +150,39 @@ def _lock(repo, ticket, cfg, cases):
 
 
 def _already_locked(repo, ticket, cfg):
-    with ticket.lock():
-        state = ticket.state
-        context.require_branch(repo, state)
-        repo.require_clean()
-        approval = state.get("approval") or {}
-        if state["phase"] == "expected" and approval.get("digest") == state["proposal"]["digest"]:
-            state["phase"] = "red"
-            ticket.save()
-            ticket.audit("expected", "kept the locked results")
-        say = "The expected results were already locked. They are never written again:\n"
-        return flow.answer(repo, ticket, "expected", say=say + shown(cfg, state["expected"]["cases"]))
+    state = ticket.state
+    context.require_branch(repo, state)
+    repo.require_clean()
+    approval = state.get("approval") or {}
+    if state["phase"] == "expected" and approval.get("digest") == state["proposal"]["digest"]:
+        state["phase"] = "red"
+        ticket.save()
+        ticket.audit("expected", "kept the locked results")
+    say = "The expected results were already locked. They are never written again:\n"
+    return flow.answer(repo, ticket, "expected", say=say + shown(cfg, state["expected"]["cases"]))
 
 
 def run(repo):
     ticket = store.current(repo)
-    state = ticket.state
-    cfg = context.settings(repo, state)
-    locked = state.get("expected")
-    if locked and state.get("proposal") and locked["proposal"] == state["proposal"]["digest"]:
-        return _already_locked(repo, ticket, cfg)
-    context.require(repo, ticket, ("expected",))
-    built_from = calls.seen(state)
-    approval = state.get("approval")
-    if not approval or approval["digest"] != state["proposal"]["digest"]:
-        raise Refused("The proposal has not been accepted with /ok.")
-    criteria = [c["id"] for c in state["proposal"]["data"]["criteria"]]
-    if not cfg["program"]:
-        with ticket.lock():
+    with ticket.change():
+        state = ticket.state
+        cfg = context.settings(repo, state)
+        locked = state.get("expected")
+        if locked and state.get("proposal") and locked["proposal"] == state["proposal"]["digest"]:
+            return _already_locked(repo, ticket, cfg)
+        context.require(repo, ticket, ("expected",))
+        built_from = calls.seen(state)
+        approval = state.get("approval")
+        if not approval or approval["digest"] != state["proposal"]["digest"]:
+            raise Refused("The proposal has not been accepted with /ok.")
+        criteria = [c["id"] for c in state["proposal"]["data"]["criteria"]]
+        if not cfg["program"]:
             why = "The config names no program to run. Check by hand: "
-            cases = [
-                {"criterion": c["id"], "manual": why + c["text"]} for c in ticket.state["proposal"]["data"]["criteria"]
-            ]
+            cases = [{"criterion": c["id"], "manual": why + c["text"]} for c in state["proposal"]["data"]["criteria"]]
             return _lock(repo, ticket, cfg, cases)
+        text = prompt(state, cfg)
 
     def accept(_, value):
         return _lock(repo, ticket, cfg, validate(value, criteria, cfg["usage"]))
 
-    return calls.reviewer_call(repo, ticket, "expected", prompt(state, cfg), SCHEMA, cfg, accept, built_from)
+    return calls.reviewer_call(repo, ticket, "expected", text, SCHEMA, cfg, accept, built_from)

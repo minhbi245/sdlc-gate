@@ -76,16 +76,21 @@ def package_top(start, stop):
     return top
 
 
-def unpackaged(start, top, pattern):
+NEVER_LISTED = ("__pycache__", "node_modules", "site-packages")
+
+
+def unpackaged(start, pattern):
     for folder, folders, files in os.walk(start):
-        folders[:] = sorted(name for name in folders if name.isidentifier() and name != "__pycache__")
+        folders[:] = sorted(n for n in folders if not n.startswith(".") and n not in NEVER_LISTED)
         parts = os.path.relpath(folder, start).split(os.sep)
         below = [os.path.join(start, *parts[: at + 1]) for at in range(len(parts))] if parts != ["."] else []
-        if all(os.path.isfile(os.path.join(path, "__init__.py")) for path in below):
+        bare = [path for path in below if not os.path.isfile(os.path.join(path, "__init__.py"))]
+        if not bare:
             continue
+        where = "its folder" if bare[0] == folder else "the folder %s" % os.path.relpath(bare[0])
         for name in sorted(files):
             if fnmatch.fnmatch(name, pattern) and name.endswith(".py") and name[:-3].isidentifier():
-                yield os.path.relpath(os.path.join(folder, name[:-3]), top).replace(os.sep, ".")
+                yield "not run: %s: %s has no __init__.py" % (os.path.relpath(os.path.join(folder, name)), where)
 
 
 def main():
@@ -98,12 +103,12 @@ def main():
     sys.path.insert(0, cwd)
     start = os.path.abspath(options.start)
     top = package_top(start, cwd)
-    loader = unittest.defaultTestLoader
-    suite = loader.discover(start, pattern=options.pattern, top_level_dir=top)
-    suite.addTests(loader.loadTestsFromName(name) for name in unpackaged(start, top, options.pattern))
+    suite = unittest.defaultTestLoader.discover(start, pattern=options.pattern, top_level_dir=top)
     result = unittest.TextTestRunner(resultclass=Recorder, verbosity=1).run(suite)
     write(result, options.output)
-    return 0 if result.wasSuccessful() else 1
+    for line in unpackaged(start, options.pattern):
+        print(line, file=sys.stderr)
+    return 0 if result.wasSuccessful() and result.testsRun else 1
 
 
 if __name__ == "__main__":

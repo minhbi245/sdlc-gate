@@ -43,7 +43,7 @@ def _protection(state):
 
 def run(repo):
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require(repo, ticket, ("finish", "finished"))
         context.settings(repo, state)

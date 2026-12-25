@@ -147,6 +147,8 @@ class World:
         )
         self.env.pop("XDG_CONFIG_HOME", None)
         self.env.pop("SDLC_GATE_DEBUG", None)
+        self.env.pop("RIPGREP_CONFIG_PATH", None)
+        self.env.pop("GREP_OPTIONS", None)
         self.git(self.base, "init", "--quiet", "--bare", "-b", "main", str(self.remote))
         self.git(self.work, "init", "--quiet", "-b", "main")
         if files is None:

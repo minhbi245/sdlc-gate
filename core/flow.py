@@ -1,3 +1,5 @@
+import contextlib
+
 from core import context, store
 from core.adapters import agentkit
 from core.result import LIMITS, Refused, reply
@@ -74,8 +76,16 @@ def instructions(repo, ticket):
     )
 
 
+def _waiting(attempt):
+    return (
+        "%s %s" % (store.running(attempt), store.wait_for(attempt)),
+        "Wait for the running Codex launch to finish. Do not start it again and change nothing.",
+    )
+
+
 def answer(repo, ticket, step, say=None, extra=None):
-    default_say, do = instructions(repo, ticket)
+    attempt = store.live(ticket.state)
+    default_say, do = _waiting(attempt) if attempt else instructions(repo, ticket)
     text = default_say if say is None else say + ("\n" + default_say if ticket.state["phase"] in ("proposal", "answers", "stopped") else "")
     body = reply(ticket.state, step, text, do)
     if ticket.state["phase"] == "intake":
@@ -89,7 +99,7 @@ def answer(repo, ticket, step, say=None, extra=None):
 
 def next_step(repo):
     ticket = store.current(repo)
-    with ticket.lock():
+    with contextlib.nullcontext() if store.live(ticket.state) else ticket.lock():
         context.require_branch(repo, ticket.state)
         repo.require_clean()
         return answer(repo, ticket, "next")
@@ -114,7 +124,12 @@ def status(repo):
     say = "Ticket %s is at %s on %s." % (ticket.name, state["phase"], state["branch"])
     if state.get("stopped"):
         say += " Stopped: %s" % state["stopped"]
-    body = reply(state, "status", say, "Read out `say`. Change nothing.")
+    do = "Read out `say`. Change nothing."
+    attempt = store.live(state)
+    if attempt:
+        waiting, wait = _waiting(attempt)
+        say, do = say + " " + waiting, do + " " + wait
+    body = reply(state, "status", say, do)
     body["facts"] = facts
     return body
 
@@ -123,7 +138,7 @@ def back(repo, target):
     if target not in ("intake", "build"):
         raise Refused("back goes to intake or build only.")
     ticket = store.current(repo)
-    with ticket.lock():
+    with ticket.change():
         state = ticket.state
         context.require_branch(repo, state)
         repo.require_clean()

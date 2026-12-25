@@ -218,7 +218,10 @@ class Checked(Bypass):
 
     def test_a_late_review_after_back_is_refused(self):
         back = [sys.executable, "-I", str(ROOT / "core" / "cli.py"), "back", "build"]
-        self.plan(self.reply(CLEAN, before=[back], cwd=str(self.world.work)))
+        over = "import json, pathlib, sys; p = pathlib.Path(sys.argv[1]); s = json.loads(p.read_text()); "
+        over += "s['pending']['started'] = 0; p.write_text(json.dumps(s))"
+        limit_over = [sys.executable, "-I", "-c", over, str(self.world.ticket_dir() / "state.json")]
+        self.plan(self.reply(CLEAN, before=[limit_over, back], cwd=str(self.world.work)))
         self.assertIn("moved on", self.refused("review")["reason"])
         self.assertFalse(self.world.state().get("review"))
 

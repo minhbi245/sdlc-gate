@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core import config, context, github, intake, sandbox, store
+from core import config, context, github, guard, intake, sandbox, store
 from core.adapters import agentkit, codex
 from core.gitio import Repo
 from core.result import LIMIT_APPS, LIMIT_FEATURES, STEP_NAMES, Stop
@@ -109,13 +109,25 @@ def _environment():
     ]
 
 
+def _covered(repo, cfg, sha):
+    files = [entry[3] for entry in repo.files(sha) if entry[1] == "blob"]
+    lines = []
+    for field in ("never_read", "risky_paths", "frozen_paths"):
+        for line in cfg[field]:
+            count = sum(guard.covers(path, (line,)) for path in files)
+            note = "covers %d file%s" % (count, "" if count == 1 else "s") if count else "covers no file now"
+            fix = "Check how it is written, or keep it if such files come later."
+            lines.append(_line('%s "%s"' % (field, line), "ok" if count else "unknown", note, fix))
+    return lines
+
+
 def _repository(cwd):
     try:
         repo = Repo(cwd)
         branch, sha = repo.remote_default()
         repo.fetch(branch, sha)
-        config.load(repo, sha, context.PLUGIN_ROOT)
-        lines = [_line("config on the base", "ok", "%s at %s" % (branch, sha[:10]))]
+        cfg, _ = config.load(repo, sha, context.PLUGIN_ROOT)
+        lines = [_line("config on the base", "ok", "%s at %s" % (branch, sha[:10]))] + _covered(repo, cfg, sha)
     except Stop as stop:
         return [
             _line("config on the base", "missing" if stop.code == 1 else "unknown", stop.reason, "See the examples folder."),

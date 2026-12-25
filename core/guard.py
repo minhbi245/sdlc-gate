@@ -3,6 +3,7 @@ import importlib.util
 import posixpath
 import re
 import shlex
+import unicodedata
 from pathlib import Path
 
 from core.result import Refused, Unchecked
@@ -175,6 +176,91 @@ def matches(path, patterns, fold=False):
     return False
 
 
+REFUSED_MARKS = (
+    ("\\", "write / between folders"),
+    ("~", "write the path inside the repo, without ~"),
+    ("{", "write one line for each name"),
+    ("}", "write one line for each name"),
+    ("[", "write * in place of the brackets"),
+    ("]", "write * in place of the brackets"),
+    ("?", "write * in place of ?"),
+    ("!", "a line cannot take files out, so list only what is covered"),
+)
+
+
+class BadLine(ValueError):
+    pass
+
+
+def _fold(text):
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", text).casefold())
+
+
+def _refusal(line):
+    if not line:
+        return "an empty line covers nothing, so remove it"
+    if line != line.strip():
+        return "remove the space at the start or end"
+    if any(unicodedata.category(char).startswith("C") for char in line):
+        return "remove the control or invisible character"
+    if line.startswith("/"):
+        return "write ./%s for the root of the repo, or %s for any depth" % ((line.strip("/") or "name",) * 2)
+    if line.startswith("#"):
+        return "a comment cannot be a line, so remove it"
+    for mark, advice in REFUSED_MARKS:
+        if mark in line:
+            return advice
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def meaning(line):
+    refusal = _refusal(line)
+    if refusal:
+        raise BadLine(refusal)
+    body, rooted, deep = line, False, False
+    if body.startswith("./"):
+        body, rooted = body[2:], True
+    elif body.startswith("**/"):
+        body, deep = body[3:], True
+    folder_only = body.endswith("/")
+    if folder_only:
+        body = body[:-1]
+    parts = body.split("/")
+    below = len(parts) > 1 and parts[-1] in ("*", "**")
+    if below and folder_only:
+        raise BadLine("end the line at /** or /*")
+    if len(parts) > 1 and not deep:
+        rooted = True
+    if below:
+        parts = parts[:-1]
+    if any(part in (".", "..") for part in parts):
+        raise BadLine("write the path from the root of the repo, without . or ..")
+    if "" in parts:
+        raise BadLine("name a file or a folder, with one / between folders")
+    if all(part == "**" for part in parts):
+        raise BadLine("name a file or a folder")
+    if any("**" in part and part != "**" for part in parts):
+        raise BadLine("write ** as a whole folder, as in src/**/keys")
+    out = "" if rooted else "(?:.*/)?"
+    for at, part in enumerate(parts):
+        last = at == len(parts) - 1
+        if part == "**":
+            out += ".*" if last else "(?:[^/]+/)*"
+        else:
+            out += re.escape(_fold(part)).replace(r"\*", "[^/]*") + ("" if last else "/")
+    return out + ("/.*" if below or folder_only else "(?:/.*)?")
+
+
+@functools.lru_cache(maxsize=None)
+def _rules(lines):
+    return re.compile("(?:%s)\\Z" % "|".join(meaning(line) for line in lines) if lines else r"(?!)", re.DOTALL)
+
+
+def covers(path, lines):
+    return bool(_rules(tuple(lines)).match(_fold(path)))
+
+
 INTERPRETED = (".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".mk")
 
 
@@ -223,8 +309,8 @@ def named_files(command, files, scripts=None, depth=0):
 
 
 def never_read(path, extra=()):
-    return matches(path, NEVER_READ + tuple(extra), fold=True)
+    return covers(path, NEVER_READ + tuple(extra))
 
 
 def frozen(path, extra=()):
-    return matches(path, FROZEN + tuple(extra), fold=True)
+    return covers(path, FROZEN + tuple(extra))

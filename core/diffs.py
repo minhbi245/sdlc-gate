@@ -16,9 +16,9 @@ def forbidden(path, cfg):
         return "a file of the plugin config"
     if guard.never_read(path, cfg["never_read"]):
         return "a never-read file"
-    if guard.matches(path, cfg["risky_paths"], fold=True):
+    if guard.covers(path, cfg["risky_paths"]):
         return "a risky path"
-    if guard.frozen(path, cfg["frozen_paths"] + cfg["data"]):
+    if guard.frozen(path, cfg["frozen_paths"]) or guard.matches(path, cfg["data"], fold=True):
         return "a frozen file"
     return None
 
@@ -31,10 +31,11 @@ def command_files(repo, cfg, base):
         scripts = None
     scripts = scripts if isinstance(scripts, dict) else {}
     scripts = {name: text for name, text in scripts.items() if isinstance(text, str)}
-    named = set()
-    for command in (cfg.get("setup"), cfg.get("test")):
-        named |= guard.named_files(command, files, scripts)
-    return {path.lower() for path in named}
+    named = {}
+    for kind in ("test", "setup"):
+        for path in guard.named_files(cfg.get(kind), files, scripts):
+            named.setdefault(path.lower(), kind)
+    return named
 
 
 def check_commits(repo, cfg, base, head):
@@ -47,9 +48,14 @@ def check_commits(repo, cfg, base, head):
             raise NeedsPerson("commit %s has a secret-like string in its message (rule %s)" % (commit[:10], rule))
         for change in repo.changes(parent, commit):
             path, short = change["path"], commit[:10]
-            why = forbidden(path, cfg) or ("a file the commands run" if path.lower() in commands else None)
+            why = forbidden(path, cfg)
             if why:
                 raise NeedsPerson("commit %s touches %s: %s" % (short, why, path))
+            if path.lower() in commands:
+                raise NeedsPerson(
+                    "commit %s touches %s: the %s command names this file, so a ticket cannot change it"
+                    % (short, path, commands[path.lower()])
+                )
             modes = (change["old_mode"], change["new_mode"])
             if "120000" in modes or "160000" in modes:
                 raise NeedsPerson("commit %s touches a symlink or submodule: %s" % (short, path))
