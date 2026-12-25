@@ -506,6 +506,8 @@ class AttributionRule(ScanCase):
         "Co-Auth" + "ored-By: Copilot <1+Copilot@users.noreply.github.com>",
         "\U0001f916 Gener" + "ated with [Claude Code](https://claude.com/claude-code)",
         "Gener" + "ated by ChatGPT",
+        "Gener" + "ated with Claude",
+        "Co-Auth" + "ored-By: Claude",
         "Claude-Sess" + "ion: https://claude.ai/code/session_abc",
     ]
     human = [

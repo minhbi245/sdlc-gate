@@ -129,7 +129,7 @@ BRACKETS = set("()[]{}")
 BARE_TOKEN = re.compile(r"[A-Za-z0-9+/_=.-]+")
 
 AI_TOOL = (
-    r"(?:claude(?:\s+(?:code|opus|sonnet|haiku|fable|\d)|\s*<|\])"
+    r"(?:claude(?:\s+(?:code|opus|sonnet|haiku|fable|\d)|\s*<|\]|\s*$)"
     r"|codex|copilot|chatgpt|gpt-\d|gemini|cursor\s*agent|devin-ai"
     r"|aider|opencode|windsurf)"
 )
@@ -139,7 +139,7 @@ ATTRIBUTION = [
         r"^\s*(?:co-authored-by|assisted-by|generated-by)\s*:.*"
         r"(?:anthropic\.com|openai\.com|\b" + AI_TOOL + ")",
         r"^\W*(?:generated|created|written|authored)\s+(?:with|by)\s+\[?"
-        + AI_TOOL,
+        r"(?:claude\s*[.!]?\s*$|" + AI_TOOL + ")",
         r"^\s*claude-session\s*:",
     )
 ]
