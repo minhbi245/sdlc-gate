@@ -41,8 +41,8 @@ KIT_SKILL = re.compile(
 )
 
 HOME_PATH = re.compile(
-    r"(?:(?<![\w.~-])|(?<=/[A-Za-z])|(?<=-[IL])|(?<=://file)|(?<=/Data))"
-    r"/(?P<folder>(?i:users)|home)/(?P<user>\w[\w.-]*)(?P<more>/[\w.~$-])?"
+    r"(?:(?<![\w.~-])|(?<=/mnt/[A-Za-z])|(?<=-[IL])|(?<=://file)|(?<=/Data))"
+    r"/(?P<folder>Users|home)/(?P<user>\w[\w.-]*)(?P<more>/[\w.~$-])?"
 )
 OTHER_HOME_PATHS = [
     re.compile(pattern)
@@ -53,8 +53,8 @@ OTHER_HOME_PATHS = [
     )
 ]
 ROUTE_BEFORE = re.compile(
-    r"(?:\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+|\]\("
-    r"|\b(?:href|src|to|action)="
+    r"(?:\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+"
+    r"|\b(?:href|action)=|\b(?:src|to)=(?=[\"'`])"
     r"|\b(?:get|post|put|patch|delete|route|redirect|navigate|push|fetch|visit"
     r"|goto)\(\s*)[\"'`]?$"
 )
@@ -108,7 +108,10 @@ SECRET_SHAPES = [
     )
 ]
 FILLER_TOKEN = re.compile(
-    r"(?:[A-Za-z0-9]{1,8}[_.-]){0,4}(?:AKIA|ASIA|AIza)?[xX*0_.-]{4,}"
+    r"(?:gh[pousr]_|github_pat_|gl(?:pat|dt|rt|ptt)-|xox[abcdeoprs]-|xapp-"
+    r"|sk-(?:ant-(?:[a-z]+\d\d-)?|proj-|svcacct-|admin-|None-)?"
+    r"|(?:sk|rk)_(?:live|test)_|whsec_|npm_|AKIA|ASIA|AIza|GOCSPX-|ya29\.)"
+    r"[xX*0_.-]+"
 )
 CONNECTION = re.compile(
     r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
@@ -131,6 +134,8 @@ ASSIGNMENT = re.compile(
     r"(?P=quote)"
     r"|(?P<bare>[^\s\"'`,;]+))"
 )
+GETTER_BEFORE = re.compile(r"(?:\bgetenv|\.get)\(\s*[\"'`]$")
+NEARBY = 80
 NAME_CHARACTERS = set("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 ENVIRONMENT_NAME = re.compile(r"[A-Z0-9_]+")
 PLACEHOLDER_VALUES = {
@@ -186,9 +191,10 @@ TRAILER_TOOL = (
     r"|windsurf)"
 )
 FOOTER_TOOL = (
-    r"(?:claude|codex|copilot|chatgpt|gpt-[\w.]+|gemini|cursor|devin|aider"
-    r"|opencode|windsurf)"
+    r"(?:claude|codex|copilot|chatgpt|gpt-\d[a-z0-9]*(?:[.-][a-z0-9]+)*"
+    r"|gemini|cursor|devin|aider|opencode|windsurf)"
 )
+NOT_A_LIST_ITEM = r"(?![\s>]*(?:[-+*\u2022]|\d+[.)])\s)"
 ATTRIBUTION = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -198,8 +204,10 @@ ATTRIBUTION = [
         r"^\W*(?:this\s+(?:pr|pull request|commit|change|code)\s+(?:was|is)\s+)?"
         r"(?:generated|created|written|authored|built|made)\s+(?:with|by)\s+"
         r"[\[*_`]*" + FOOTER_TOOL
-        + r"(?:[\s-]+(?:code|cli|agent|opus|sonnet|haiku|fable|v?\d[\d.]*))*"
-        r"[\]*_`]*(?:\s*\([^)]*\))?[\s.!*_`]*$",
+        + r"(?:[\s-]+(?:code|cli|agent|opus|sonnet|haiku|fable|v?\d+(?:\.\d+)*))*"
+        r"(?:[\]*_`\s]*\([^)]*\))?[\]*_`\s.!]*$",
+        r"^" + NOT_A_LIST_ITEM + r"(?:<[^<>]*>|[^\w<]|_)*"
+        r"generated[\s*_`]+(?:with|by)[\s\[*_`]+" + FOOTER_TOOL + r"(?![a-z0-9])",
         r"^\s*claude-session\s*:",
     )
 ]
@@ -271,7 +279,11 @@ def is_route(line, match):
     return (
         match.group("folder") != "Users"
         and not match.group("more")
-        and bool(ROUTE_BEFORE.search(line[: match.start()]))
+        and bool(
+            ROUTE_BEFORE.search(
+                line, max(0, match.start() - NEARBY), match.start()
+            )
+        )
     )
 
 
@@ -291,7 +303,6 @@ def is_placeholder(value):
     return (
         not value
         or value.lower() in PLACEHOLDER_VALUES
-        or bool(FILLER_TOKEN.fullmatch(value))
         or bool(PLACEHOLDER_SHAPES.search(value))
         or bool(PLACEHOLDER_WORDS.search(value))
     )
@@ -341,7 +352,8 @@ def looks_real(value, name, quoted, operator):
         return False
     mixed = any(c.isalpha() for c in value) and any(c.isdigit() for c in value)
     if name.lstrip("-.").lower() == "key":
-        return len(value) >= 20 and mixed and not is_words(value)
+        plain = quoted or bool(BARE_TOKEN.fullmatch(value))
+        return plain and len(value) >= 20 and mixed and not is_words(value)
     if environment_name and operator.strip() == "=" and is_cased_letters(value):
         return True
     if environment_style:
@@ -361,32 +373,39 @@ def name_around(line, start, end):
     return line[start:end]
 
 
-def is_whole_argument(line, start):
-    before = line[:start]
-    if before[-1:] not in ('"', "'", "`"):
+def is_getter_default(line, name_start):
+    return bool(
+        GETTER_BEFORE.search(line, max(0, name_start - NEARBY), name_start)
+    )
+
+
+def assigns_real_value(match, name):
+    operator = match.group("operator")
+    value = match.group("escaped")
+    if value is None:
+        value = match.group("quoted")
+    if value is not None:
+        return looks_real(value, name, True, operator)
+    value = match.group("bare")
+    if is_placeholder(value):
         return False
-    outer = before[:-1].rstrip()
-    return not outer or outer.endswith(("(", "[", "{", ","))
+    return looks_real(value.rstrip("."), name, False, operator)
 
 
 def has_assigned_secret(line):
-    for match in ASSIGNMENT.finditer(line):
+    position = 0
+    while True:
+        match = ASSIGNMENT.search(line, position)
+        if not match:
+            return False
         name = name_around(line, match.start(), match.end("suffix"))
-        start = match.end("suffix") - len(name)
-        if "," in match.group("operator") and not is_whole_argument(line, start):
-            continue
-        value = match.group("escaped")
-        if value is None:
-            value = match.group("quoted")
-        quoted = value is not None
-        if not quoted:
-            value = match.group("bare")
-            if is_placeholder(value):
-                continue
-            value = value.rstrip(".")
-        if looks_real(value, name, quoted, match.group("operator")):
+        comma = "," in match.group("operator")
+        counts = not comma or is_getter_default(
+            line, match.end("suffix") - len(name)
+        )
+        if counts and assigns_real_value(match, name):
             return True
-    return False
+        position = match.end("suffix") if comma else match.end()
 
 
 def has_token_shape(line):

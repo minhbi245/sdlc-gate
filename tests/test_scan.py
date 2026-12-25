@@ -21,6 +21,13 @@ OUTSIDER = "someone" + "@" + "mail.invalid"
 TWO_WORDS = ["Acme", "Gizmos"]
 
 MIXED = "q7Rm2Xv9Lp4Ns8Tz"
+LOGIN_VALUE = "Hunter2x9" + "Qp7"
+ZERO_TAILS = [
+    "MySecret-" + "0000",
+    "a1b2c3d4-e5f6-a7b8-c9d0-" + "0" * 12,
+    "k9Lm2Np4-" + "0000",
+    "sk" + "-proj-a1B2c3D4-" + "0" * 14,
+]
 
 
 def assign(name, value, op="="):
@@ -103,6 +110,21 @@ SECRETS = {
     "ellipsis url": "postgres" + "://app:p4ss...9999@db.prod/app",
     "bearer": "Authori" + "zation: Bea" + "rer " + MIXED + "3Wk5Yn",
     "long bare key": assign("k" + "ey", MIXED + "ab12", ": "),
+    "login after grant type": "{"
+    + assign(quoted("grant_type"), quoted(PASS_NAME), ": ")
+    + ", "
+    + assign(quoted(PASS_NAME), quoted(LOGIN_VALUE), ": ")
+    + "}",
+    "login after token user": "{"
+    + assign(quoted("username"), quoted("x-access-" + "token"), ": ")
+    + ", "
+    + assign(quoted(PASS_NAME), quoted(LOGIN_VALUE), ": ")
+    + "}",
+    "get default": "settings.get(" + quoted(LOWER_KEY) + ", " + quoted(MIXED) + ")",
+    "zero tail password": assign("DB_" + "PASSWORD", ZERO_TAILS[0]),
+    "zero tail id": assign(LOWER_KEY, quoted(ZERO_TAILS[1]), " = "),
+    "zero tail url": "postgres" + "://app:" + ZERO_TAILS[2] + "@db.prod/app",
+    "zero tail token": ZERO_TAILS[3],
     "connection": "postgres" + "://app:" + MIXED + "@db.test/app",
     "env assignment": assign(KEY_NAME, MIXED),
     "env words": assign("DB_" + "PASSWORD", "correcthorse"),
@@ -175,6 +197,13 @@ PLACEHOLDERS = [
     "Authori" + "zation: Bea" + "rer $TOKEN",
     "helper(" + quoted("DB_") + " + " + quoted("PASS" + "WORD")
     + ", " + quoted("correcthorse") + ")",
+    "required = [" + ", ".join(map(quoted, ["username", PASS_NAME, "remember_me"])) + "]",
+    "REQUIRED = [" + ", ".join(map(quoted, [PASS_NAME, "username"])) + "]",
+    "REDACT = {" + ", ".join(map(quoted, [PASS_NAME, "authorization", "cookie"])) + "}",
+    "FIELDS = (" + ", ".join(map(quoted, [PASS_NAME, "passphrase"])) + ")",
+    "errors.add(" + quoted(PASS_NAME) + ", " + quoted("Invalid credentials") + ")",
+    assign("k" + "ey", "hashlib.sha256(data).hexdigest()", " = "),
+    "items.sort(" + assign("k" + "ey", "operator.itemgetter(0))"),
 ]
 
 
@@ -292,6 +321,7 @@ class ScanCase(unittest.TestCase):
         self.box = fresh_sandbox(folder.name)
         self.sensitive = [NAME, ACCENTED, PATTERN, PATTERN_SAMPLE, MIXED, OUTSIDER]
         self.sensitive += SECRETS.values()
+        self.sensitive += ZERO_TAILS + [LOGIN_VALUE]
         self.sensitive.append(" ".join(TWO_WORDS))
 
     def scan(self, *args, banned=True, env=None, cwd=None):
@@ -478,7 +508,9 @@ class MachinePathRule(ScanCase):
             "~/.claude/projects/-Use" + "rs-jdoe-work",
             "vscode://file" + mac_path("jdoe"),
             "/System/Volumes/Data" + mac_path("jdoe"),
-            "/use" + "rs/alice/project",
+            "src=/ho" + "me/jdoe,target=/x",
+            "to=/ho" + "me/jdoe",
+            "[x](/ho" + "me/jdoe)",
             "\\/Use" + "rs\\/alice\\/work",
             "/mnt/C" + mac_path("alice"),
             "\\\\wsl$\\Ubuntu\\ho" + "me\\alice\\work",
@@ -488,11 +520,20 @@ class MachinePathRule(ScanCase):
         hits = [f"text:{n}: machine-path" for n in range(1, len(samples) + 1)]
         self.assert_hits(hits, *self.text("\n".join(samples)))
 
+    def test_long_line_of_routes_finishes(self):
+        self.assert_clean(*self.text(("GET /ho" + "me/a ") * 30000))
+
     def test_routes_links_and_service_accounts_pass(self):
         samples = [
             "GET /ho" + "me/feed",
             'router.get("/ho' + 'me/dashboard", handler)',
-            "[Home](/ho" + "me/getting-started)",
+            "GET /use" + "rs/123/posts",
+            'router.get("/use' + 'rs/me/settings", handler)',
+            "[Profile](/use" + "rs/me/profile)",
+            "/use" + "rs/alice/project",
+            "https://example.test/a/use" + "rs/profile",
+            "https://example.test/a/ho" + "me/profile",
+            'src="/ho' + 'me/feed"',
             mac_path("your_name"),
             windows_path("Default"),
             linux_path("runner"),
@@ -524,6 +565,11 @@ class SecretRule(ScanCase):
     def test_unclosed_quote_after_many_backslashes_finishes(self):
         line = assign(KEY_NAME, '"' + "\\" * 60, " = ")
         self.assert_clean(*self.text(line))
+
+    def test_token_ending_in_zeros_in_a_file_name_is_not_printed(self):
+        self.box.write(ZERO_TAILS[3] + ".txt", "fine\n")
+        _, lines = self.scan("--tree")
+        self.assertIn("path #2: secret", lines)
 
     def test_assigned_secret_in_a_file_name_is_not_printed(self):
         value = "a1b2c3d4-e5f6-a7b8-c9d0-" + "e1f2a3b4c5d6"
@@ -791,6 +837,14 @@ class AttributionRule(ScanCase):
         "Gener" + "ated with **Claude Code**",
         "This PR was gener" + "ated by Codex.",
         "Bui" + "lt with Claude Code",
+        "Gener" + "ated with Claude Code: https://claude.com/claude-code",
+        "Gener" + "ated with [Claude Code](https://claude.com/claude-code) (Opus 4)",
+        "Gener" + "ated with Claude Code via GitHub Actions",
+        "Gener" + "ated by Codex on 2026-12-25",
+        "Gener" + "ated with Claude Code, reviewed by a person",
+        "  <sub>\U0001f916 Gener" + "ated with [Claude Code]</sub>",
+        "> **Gener" + "ated with** Claude Code today",
+        "Gener" + "ated by Codex are only the files in dist/.",
     ]
     human = [
         "Co-Auth" + "ored-By: Claude Dupont <7+cd@users.noreply.github.com>",
@@ -798,8 +852,20 @@ class AttributionRule(ScanCase):
         "Generated with the release script",
         "- Gener" + "ated by Codex fixtures are rejected",
         "- Crea" + "ted with Copilot instructions in mind",
-        "Gener" + "ated by Codex are only the files in dist/.",
+        "* Gener" + "ated by Codex fixtures are rejected",
+        "1. Gener" + "ated with Claude fixtures are rejected",
+        "> - Gener" + "ated by Codex output is skipped",
+        "The files Gener" + "ated with Claude stay local.",
     ]
+
+    def test_long_runs_of_markup_finish(self):
+        tail = "*" * 200000 + "x"
+        self.assert_clean(*self.text("Bui" + "lt with Claude" + tail))
+        self.assert_clean(*self.text("Bui" + "lt with Claude 4" + "." * 200000 + "x"))
+        self.assert_clean(*self.text("Bui" + "lt with gpt-4" + "_" * 200000 + "x"))
+        self.assert_hits(
+            ["text:1: attribution"], *self.text("Gener" + "ated with Claude" + tail)
+        )
 
     def test_attribution_lines_in_a_text_are_found(self):
         hits = [f"text:{n}: attribution" for n in range(1, len(self.lines) + 1)]

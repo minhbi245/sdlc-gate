@@ -141,6 +141,17 @@ class Gates(GatesCase):
         self.commit_tests(test_module(FAILS, leaves))
         self.assertIn("ended early", self.assert_fail())
 
+    def test_exit_handler_cannot_turn_a_failed_run_into_a_pass(self):
+        leaves = "import atexit\natexit.register(lambda: os._exit(0))\n"
+        self.commit_tests(test_module(FAILS, leaves))
+        self.assert_fail()
+
+    def test_gate_message_starts_on_its_own_line_after_a_hit(self):
+        self.box.add_listed("notes.md", NAME + "\n")
+        self.box.commit("docs: add")
+        lines = self.assert_fail().splitlines()
+        self.assertIn("gates: the scan failed with exit 1", lines)
+
     def test_only_skipped_tests_fail(self):
         self.commit_tests(test_module("    @unittest.skip('later')\n" + PASSES))
         self.assertIn("no test passed", self.assert_fail())

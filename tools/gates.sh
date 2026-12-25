@@ -42,7 +42,9 @@ done = subprocess.run(
     stderr=subprocess.STDOUT,
 )
 lines = done.stdout.decode("utf-8", "backslashreplace").split("\n")
-text = "\n".join(line for line in lines if line != marker)
+text = "\n".join(line for line in lines if not marker or line != marker)
+if text and not text.endswith("\n"):
+    text += "\n"
 folders = [(root, ".")]
 parent = os.path.dirname(root)
 while parent != os.path.dirname(parent):
@@ -55,7 +57,8 @@ for folder, stand_in in folders:
         text = re.sub(pattern, stand_in, text)
 sys.stdout.write(text)
 if marker and marker not in lines:
-    print("gates: the test run ended early")
+    if done.returncode == 0:
+        print("gates: the test run ended early")
     sys.exit(1)
 sys.exit(done.returncode if done.returncode >= 0 else 1)
 '
@@ -116,7 +119,8 @@ def run():
 problems = run()
 for problem in problems:
     print(f"gates: {problem}", file=sys.stderr)
-print(f"\n{marker}", file=sys.stderr, flush=True)
+if not problems:
+    print(f"\n{marker}", file=sys.stderr, flush=True)
 sys.exit(1 if problems else 0)
 '
 
