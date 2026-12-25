@@ -1,0 +1,220 @@
+# Guide: sdlc plugin, v0.1.0-preview.1
+
+You type one sentence about a small bug. The plugin writes a proposal, waits for your `/ok`, writes a failing test and the fix, has a second model review it, runs your program, and stops with a reviewed branch on your machine. You push and merge.
+
+## Does it fit your repo?
+
+| Your repo | What you get |
+|---|---|
+| A command-line program | The whole path, ending in a reviewed local branch |
+| A web, mobile or desktop app | Tests, checks and review run. The last step, verify, is **BLOCKED**, and the PR text is a **draft** that lists what you must try by hand |
+| Anything else than a small, clear bug | A proposal or a short reason, then it stops |
+
+Two limits in short: **it does not check apps yet**, and **features stop after the proposal**. It runs on macOS only.
+
+## 1. What you need
+
+| Need | Check | Good result |
+|---|---|---|
+| macOS | `sw_vers -productName` | `macOS` |
+| Claude Code 2.1.295 or later, signed in | `claude --version` | `2.1.295` or a higher number |
+| git | `git --version` | A version number |
+| Python 3.9 or later | `python3 --version` | `Python 3.9` or higher |
+| Codex, signed in with your own account | `codex login status` | `Logged in ...` |
+| GitHub CLI, signed in. Needed for issue numbers and for the push command at the end | `gh auth status` | `Logged in to github.com` |
+| The AgentKit skills `ak-test` and `ak-fix` | `ls ~/.claude/skills` | Both names are in the list |
+
+Node 22 or later is needed only for the sample below.
+
+## 2. Install
+
+Do this in a terminal. Local sessions of the Desktop app use the same installation.
+
+```sh
+claude plugin marketplace add minhbi245/sdlc-gate#v0.1.0-preview.1
+claude plugin install sdlc@sdlc-gate
+claude plugin list
+```
+
+The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.1`. The part after `#` pins this version, so nothing changes until you decide.
+
+**Terminal, recommended for this preview:** go to your repo and run `claude`.
+
+**Desktop app:** open the Code tab and start a new local session on your repo. `/ok` may be refused there, because the app must tell the plugin that a person is present, and this has not been confirmed yet. The refusal shows how to go on in a terminal.
+
+## 3. Check the setup
+
+In a Claude Code session, inside a repo, type:
+
+```
+/sdlc:doctor
+```
+
+Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` before you start: Claude Code, git, Python, Codex, AgentKit skills, sandbox-exec, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SESSION_ATTENDED`.
+
+These may stay open:
+- `gh` and `branch protection`: you can still work from a sentence, and you get no push command at the end.
+- `config on the base`: until you have done step 4.
+- `other commands called sdlc or ok`: rename them, or type `/sdlc:sdlc` and `/sdlc:ok`.
+
+Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
+
+## 4. Set up a repo
+
+To try the sample first, skip to step 5; it brings its own config.
+
+Add `.sdlc/config.json` to your repo and **push it to the default branch**. The plugin reads it from there, never from your working files, so a ticket cannot change its own rules.
+
+```json
+{
+  "schema": 1,
+  "commands": {
+    "test": "node --test --test-reporter=junit --test-reporter-destination=\"$SDLC_OUT/junit.xml\" 'test/**/*.test.js'",
+    "junit": "junit.xml",
+    "minutes": 5
+  },
+  "test_paths": ["test/**"],
+  "frozen_paths": [],
+  "verify": {
+    "program": ["node", "report.js"],
+    "usage": "node report.js --name TEXT prints one line: Name: TEXT",
+    "examples": ["node report.js --name Red prints Name: Red"],
+    "minutes": 2,
+    "skip_paths": ["docs/**", "*.md"]
+  },
+  "risky_paths": ["src/auth/**", "db/migrations/**"],
+  "never_read": [".env*", "secrets/**"],
+  "allowed_tools": ["claude", "codex"],
+  "codex": {"model": "gpt-6.3-astra", "effort": "high", "minutes": 20}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `commands.setup` | Optional. Installs packages, for example `npm ci --ignore-scripts`. It is the only command with network access, and it runs on the default branch, before any new code |
+| `commands.test` | Runs the whole suite and writes a JUnit report into the folder `$SDLC_OUT` |
+| `commands.junit` | Name of that report inside `$SDLC_OUT` |
+| `test_paths` | Where new test files may go. Existing tests cannot be changed |
+| `frozen_paths` | More files a ticket may not touch. Package files, lock files and test configs are always frozen |
+| `verify.program` | How to run your program. Leave it out for an app: verify is then BLOCKED and you get a draft |
+| `verify.usage`, `verify.examples` | Tell Codex the options and the exact output, so it can write the expected lines |
+| `risky_paths` | A change here stops the ticket for a person |
+| `never_read` | Never opened, never sent. Dotenv and key files are always on this list |
+| `codex` | Model and effort for the review. Use a model your account has |
+
+For Python there is `examples/config.python.json`. It uses a small runner that comes with the plugin, so you need no extra package.
+
+## 5. First run
+
+This makes a small sample repo with one bug, and a second local folder that plays the part of GitHub. Nothing leaves your machine except what section 8 lists.
+
+```sh
+mkdir -p ~/sdlc-try && cd ~/sdlc-try
+git clone --depth 1 --branch v0.1.0-preview.1 https://github.com/minhbi245/sdlc-gate.git plugin
+cp -R plugin/examples/first-run sample
+git init --bare -b main origin.git
+cd sample
+git init -b main
+git add -A
+git commit -m "chore: sample"
+git remote add origin ../origin.git
+git push -u origin main
+node report.js --name "Ann Lee"
+claude
+```
+
+The program prints `Name: Ann`. The bug: the second word is lost.
+
+| You type | You see |
+|---|---|
+| `/sdlc report.js drops the part of a name after a space` | A proposal: Tier 1 bug, criteria, assumptions. Maybe a question first |
+| `/ok` | `1 of 8 steps done`. Codex writes the expected results, and you see each one |
+| Nothing | A new test fails on the old code. Then the fix, the checks, the review by Codex and the run of the program |
+| Nothing | `8 of 8 steps done`, the name of the branch, and the path of the PR text |
+
+Claude Code may ask for permission to run commands. Allow `sdlc-gate`, `git add` and `git commit`.
+
+Look at the result:
+
+```sh
+git log --oneline main..HEAD
+node report.js --name "Ann Lee"
+```
+
+You see two commits, first the test and then the fix, and the program prints `Name: Ann Lee`. The sample has no GitHub remote, so the last message says that branch protection could not be read and gives no push command. That is expected.
+
+Expect a few minutes, most of it Claude writing the test and the fix. Codex is called twice.
+
+## 6. Commands
+
+| You want to | Type |
+|---|---|
+| Start | `/sdlc <sentence>` or `/sdlc <issue number>` |
+| Accept the proposal | `/ok`, with nothing after it |
+| Change the proposal or ask | Write it as a normal message |
+| See where it is | `/sdlc:status` |
+| Go on after a break | Open Claude Code on the ticket branch and type `/sdlc` with the same sentence or number |
+| Go back to the proposal | Write "go back to the proposal". Claude runs `sdlc-gate back intake` |
+| Go back to the code | Write "go back to the code". Claude runs `sdlc-gate back build` |
+| Make it a higher tier | Write "make this Tier 2". This preview then stops. A tier never goes down |
+| Check the setup | `/sdlc:doctor`, or `/sdlc:doctor --live` to include one tiny Codex call |
+
+Going back never erases a failed run or a used review round.
+
+## 7. When it stops
+
+| Message | What to do |
+|---|---|
+| The working tree is not clean | Commit, move or ignore the files it names, then start again |
+| There is no `.sdlc/config.json` on the base branch | Step 4. It must be pushed |
+| This session is not marked as attended, so `/ok` is not accepted | Follow the terminal steps in the message |
+| The whole proposal has not been shown | Ask Claude to show the proposal again, read it, type `/ok` |
+| Codex is not signed in | `codex login`, then ask Claude to run the step again |
+| Codex is out of quota | Wait until the time it names, then ask Claude to run the step again. No review round is used up. After six failed Codex calls on one ticket, a person takes over |
+| The test must fail on a comparison | Claude writes a better test. If it repeats, describe the wrong output more exactly |
+| verify FAIL | The ticket goes back to the code once. After two failures, or two review rounds, it stops for you. Read `verify/` in the state folder |
+| verify BLOCKED | Something could not be checked. The PR text is a draft: it starts with the criteria that were not verified, and "Checks a person must do" says what to try by hand |
+| It touches a risky, frozen or existing test file | A person takes over. This preview does not do it |
+| The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
+| Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
+
+The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify output and a log of each step.
+
+## 8. What it reads and what it sends
+
+- **Claude** (Anthropic): your request, and the code Claude Code reads to do the work, as in any Claude Code session.
+- **Codex** (OpenAI, your own account): your sentence or the issue text, the criteria, how to run the program with its examples, the names of the tests, the diff, and `REVIEW.md` from the default branch if there is one. It gets no tools and no access to your files.
+- **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection.
+- Nothing else, apart from what your `commands.setup` downloads. The plugin has no server and sends no usage data. It never pushes, opens a pull request or merges.
+
+Dotenv files, keys and everything in `never_read` are left out. What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
+
+Your tests and your program run in a macOS sandbox: no network, no writes outside a temporary folder, and no reading of your home folder apart from the folders of the tools they run, such as a Node installed there. The commands Claude types itself while it works follow your normal Claude Code permissions.
+
+## 9. Update and remove
+
+```sh
+claude plugin marketplace remove sdlc-gate
+claude plugin marketplace add minhbi245/sdlc-gate#<new tag>
+claude plugin install sdlc@sdlc-gate
+```
+
+To remove it:
+
+```sh
+claude plugin uninstall sdlc@sdlc-gate
+claude plugin marketplace remove sdlc-gate
+```
+
+What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. Delete them if you do not need the records. Folders named `sdlc-inbox-*` also stay in the temporary folder (`$TMPDIR`). The sample is in `~/sdlc-try`.
+
+## 10. What is missing
+
+- Features, and work of Tier 2 to 4.
+- Checking web, mobile and desktop apps.
+- Push, pull request and CI. A person does these.
+- macOS only. Claude Code only. Codex is the only reviewer, and AgentKit the only set of work skills.
+- `/ok` means "the person at this session agreed". It is not proof that a human typed it.
+- Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
+
+The preview covers part of the planned checks. The score is in the release notes.
