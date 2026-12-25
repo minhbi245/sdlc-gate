@@ -1,0 +1,14 @@
+{
+  "name": "sdlc-gate",
+  "owner": {
+    "name": "sdlc-gate contributors"
+  },
+  "description": "The sdlc plugin.",
+  "plugins": [
+    {
+      "name": "sdlc",
+      "source": "./",
+      "description": "Takes one small bug to a tested, reviewed local branch."
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+.claude-plugin/marketplace.json
+.claude-plugin/plugin.json
 .gitignore
 CONTRIBUTING.md
 LICENSE
@@ -34,6 +36,17 @@ core/store.py
 core/verify.py
 examples/config.node.json
 examples/config.python.json
+harness/__init__.py
+harness/claude/__init__.py
+harness/claude/agents/builder.md
+harness/claude/hook.py
+harness/claude/hook.sh
+harness/claude/hooks.json
+harness/claude/skills/doctor/SKILL.md
+harness/claude/skills/ok/SKILL.md
+harness/claude/skills/sdlc/SKILL.md
+harness/claude/skills/status/SKILL.md
+harness/claude/transcripts.py
 tests/test_gates.py
 tests/test_scan.py
 tools/gates.sh
