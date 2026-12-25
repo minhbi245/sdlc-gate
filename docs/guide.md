@@ -12,7 +12,7 @@ You type one sentence about a small bug. The plugin writes a proposal, waits for
 
 Two limits in short: **it does not check apps yet**, and **features stop after the proposal**. It runs on macOS only.
 
-**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program.
+**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program. Section 8 lists the names that count as dotenv and key files.
 
 **Not protected:** a broad search by Claude can read a secret file inside the repo, even one in .gitignore. Keep secret files outside the repo folder.
 
@@ -26,7 +26,7 @@ Two limits in short: **it does not check apps yet**, and **features stop after t
 | Python 3.9 or later | `python3 --version` | `Python 3.9` or higher |
 | Codex, signed in with your own account | `codex login status` | `Logged in ...` |
 | GitHub CLI, signed in. Needed for issue numbers and for the push command at the end | `gh auth status` | `Logged in to github.com` |
-| The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit; without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list |
+| The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit, a separate product that this plugin does not install (https://docs.agentkit.best). Without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list |
 | Node 22 or later, only for the sample in step 5 | `node --version` | `v22` or higher |
 
 ## 2. Install
@@ -102,8 +102,9 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `frozen_paths` | More files a ticket may not touch. Package files, lock files and test configs are always frozen |
 | `verify.program` | How to run your program. Leave it out for an app: verify is then BLOCKED and you get a draft |
 | `verify.usage`, `verify.examples` | Tell Codex the options and the exact output, so it can write the expected lines |
+| `verify.skip_paths` | If a ticket changes only these files, a verify without a failure or an open point says SKIPPED in place of PASS |
 | `risky_paths` | A change here stops the ticket for a person |
-| `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for what Claude itself reads |
+| `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for their names and for what Claude itself reads |
 | `codex` | Model and effort for the review. Use a model your account has |
 
 How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
@@ -114,10 +115,13 @@ How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
 | `./private` | The same, only at the root of the repo |
 | `private/` | Only folders with this name, at any depth, with everything in them |
 | `db/migrations` | This path from the root of the repo, with everything in it |
-| `private/*` or `private/**` | Everything in the folder `private` at the root |
+| `private/**` | Everything in the folder `private` at the root, at any depth. `private/*` means the same |
+| `config/*.json` | Names that end in `.json` directly in the folder `config` at the root, not in its subfolders |
 | `*.pem` | Every name that ends in `.pem`, at any depth. `*` stands for any part of one name |
 
 Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a backslash, `?`, `!`, brackets or braces is refused. So is `**` anywhere but at the end, and `*` as a whole folder in the middle. The message says what to write.
+
+`test_paths` and `verify.skip_paths` are read in another way. There, write `test/**` for everything in a folder at the root and `*.md` for a file name at any depth. A folder name alone, such as `test`, covers nothing in it.
 
 For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
 
@@ -202,6 +206,8 @@ Going back never erases a failed run or a used review round.
 | The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
 | Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
 
+**When a person takes over:** the ticket is stopped and your branch stays as it is, with its commits. You can finish it by hand, start a new ticket, or write "go back to the proposal". Nothing was pushed. If the message is about a copy of a never-read file, take that commit out of the branch before you push: a later commit that deletes the file leaves the content in the history.
+
 The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify output and a log of each step.
 
 ## 8. What it reads and what it sends
@@ -213,13 +219,15 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 
 Codex runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, apart from its own program and sign-in file. If the sandbox does not work, for example on another system, Codex is not started. This was tested on macOS with Codex 0.177.4.
 
-What the hook does for Claude's own reading: while a ticket is open, it refuses a command that names a protected file, such as `cat .env`. It does not check searches over a whole folder. `.gitignore` does not prevent such a search in every case.
+**Names that are always protected**, at any depth: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, and everything in folders named `.aws`, `.ssh` or `secrets`. Your `never_read` adds to this list.
+
+What the hook does for Claude's own reading: while a ticket is open, it refuses a command that names a protected file, such as `cat .env`. It refuses the same for Claude's file tools (Read, Edit, Write, Grep and Glob) when they name such a file. It does not check searches over a whole folder. `.gitignore` does not prevent such a search in every case.
 
 If you or Claude copy text from a protected file into an issue, a criterion or a new file, the plugin cannot know it. It only finds an exact copy of the whole file.
 
 What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
-Your tests and your program run in a macOS sandbox: no network, no writes outside a temporary folder, and no reading of your home folder apart from the folders of the tools they run, such as a Node installed there. The commands Claude types itself while it works follow your normal Claude Code permissions.
+Your tests and your program run in a macOS sandbox: no network, no writes outside a temporary folder, and no reading of your home folder apart from the folders of the tools they run, such as a Node installed there. `commands.setup` runs in the same sandbox, but with network. The protected files of the repo are not there for any of the three. The commands Claude types itself while it works follow your normal Claude Code permissions.
 
 ## 9. Update and remove
 
