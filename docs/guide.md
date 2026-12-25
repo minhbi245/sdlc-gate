@@ -12,6 +12,10 @@ You type one sentence about a small bug. The plugin writes a proposal, waits for
 
 Two limits in short: **it does not check apps yet**, and **features stop after the proposal**. It runs on macOS only.
 
+**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program.
+
+**Not protected:** a broad search by Claude can read a secret file inside the repo, even one in .gitignore. Keep secret files outside the repo folder.
+
 ## 1. What you need
 
 | Need | Check | Good result |
@@ -49,7 +53,7 @@ If you want to try the sample, make it first with the commands in step 5, then c
 /sdlc:doctor
 ```
 
-Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` before you start: Claude Code, git, Python, Codex, AgentKit skills, sandbox-exec, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SESSION_ATTENDED`.
+Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` before you start: Claude Code, git, Python, Codex, AgentKit skills, sandbox-exec, Codex isolation, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SESSION_ATTENDED`.
 
 These may stay open:
 - `gh` and `branch protection`: you can still work from a sentence, and you get no push command at the end.
@@ -110,12 +114,10 @@ How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
 | `./private` | The same, only at the root of the repo |
 | `private/` | Only folders with this name, at any depth, with everything in them |
 | `db/migrations` | This path from the root of the repo, with everything in it |
-| `**/db/migrations` | This path at any depth |
 | `private/*` or `private/**` | Everything in the folder `private` at the root |
 | `*.pem` | Every name that ends in `.pem`, at any depth. `*` stands for any part of one name |
-| `src/**/keys` | `keys` at any depth below `src` |
 
-Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a backslash, `?`, `!`, brackets or braces is refused, and the message says what to write.
+Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a backslash, `?`, `!`, brackets or braces is refused. So is `**` anywhere but at the end, and `*` as a whole folder in the middle. The message says what to write.
 
 For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
 
@@ -187,13 +189,16 @@ Going back never erases a failed run or a used review round.
 | There is no `.sdlc/config.json` on the base branch | Step 4. It must be pushed |
 | This session is not marked as attended, so `/ok` is not accepted | Follow the terminal steps in the message |
 | The whole proposal has not been shown | Ask Claude to show the proposal again, read it, type `/ok` |
-| Codex is not signed in | `codex login`, then ask Claude to run the step again |
-| Codex is out of quota | Wait until the time it names, then ask Claude to run the step again. No review round is used up. After six failed Codex calls on one ticket, a person takes over |
+| Codex is not signed in | `codex login`, then ask Claude to run the step again. If it says so again, Codex keeps your sign-in in the keychain: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login` once more |
+| Codex runs only inside the macOS sandbox | The sandbox does not work here, so Codex was not started. `/sdlc:doctor` shows it in the line `Codex isolation`. There is no way to go on without it |
+| Codex is out of quota | Wait until the time it names, then ask Claude to run the step again. No review round is used up, also when a Codex call is cut off. After six failed or cut off calls on one ticket, it stops and a person takes over |
 | The test must fail on a comparison | Claude writes a better test. If it repeats, describe the wrong output more exactly |
 | verify FAIL | The ticket goes back to the code once. After two failures, or two review rounds, it stops for you. Read `verify/` in the state folder |
 | verify BLOCKED | Something could not be checked. The PR text is a draft: it starts with the criteria that were not verified, and "Checks a person must do" says what to try by hand |
 | It touches a risky, frozen or existing test file | A person takes over. This preview does not do it |
 | A Codex launch is still running | Wait until it ends, or until the time the message names. Then ask Claude to go on |
+| A person must check these test files | They sit in a folder without `__init__.py`, so they were not run. Add that file, or run them by hand |
+| A commit touches a copy of a never-read file | The change holds the content of a protected file under another name. A person takes over |
 | The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
 | Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
 
@@ -202,13 +207,15 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 ## 8. What it reads and what it sends
 
 - **Claude** (Anthropic): your request, and the code Claude Code reads to do the work, as in any Claude Code session.
-- **Codex** (OpenAI, your own account): your sentence or the issue text, the criteria, how to run the program with its examples, the names of the tests, the diff, and `REVIEW.md` from the default branch if there is one. It gets no tools and no access to your files.
+- **Codex** (OpenAI, your own account): your sentence or the issue text, the criteria, how to run the program with its examples, the names of the tests, the diff, and `REVIEW.md` from the default branch if there is one and `never_read` does not cover it. Your own Codex settings, plugins and global instructions are not used and not sent.
 - **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection.
 - Nothing else, apart from what your `commands.setup` downloads. The plugin has no server and sends no usage data. It never pushes, opens a pull request or merges.
 
-Dotenv files, keys and everything in `never_read` are left out of what the plugin sends to Codex, and the sandbox closes them to your tests and your program. That is the firm promise.
+Codex runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, apart from its own program and sign-in file. If the sandbox does not work, for example on another system, Codex is not started. This was tested on macOS with Codex 0.177.4.
 
-For what Claude itself reads there is a second net: while a ticket is open, a hook refuses commands and searches that would read such a file. It is not a guarantee: a broad command such as `find` with `grep`, or a script, can still read one, and `.gitignore` does not prevent that. The safest place for a secret file is outside the repo folder.
+What the hook does for Claude's own reading: while a ticket is open, it refuses a command that names a protected file, such as `cat .env`. It does not check searches over a whole folder. `.gitignore` does not prevent such a search in every case.
+
+If you or Claude copy text from a protected file into an issue, a criterion or a new file, the plugin cannot know it. It only finds an exact copy of the whole file.
 
 What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
@@ -240,6 +247,8 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - A source file that your test command names, such as `node --check report.js`, is frozen: a bug in that file stops for a person.
 - If you start Claude Code through a symlink to a subfolder of the repo, the hook does not check commands.
 - `pretest` and `posttest` scripts in `package.json` are not followed, so the files they name are not frozen.
+- The hook does not check searches over a whole folder.
+- A Codex sign-in that is kept in the keychain, and Codex installed with npm or Homebrew, are not tested.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
 - Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
 

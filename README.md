@@ -7,6 +7,10 @@ Two limits:
 - It does not check apps yet. Only command-line programs can be verified.
 - Features stop after the proposal.
 
+**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program.
+
+**Not protected:** a broad search by Claude can read a secret file inside the repo, even one in .gitignore. Keep secret files outside the repo folder.
+
 ## Install
 
 ```sh
