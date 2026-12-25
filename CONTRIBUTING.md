@@ -10,23 +10,30 @@ SDLC_GATE_BANNED_NAMES=/path/to/banned-names.txt bash tools/gates.sh
 
 The gate needs `git`, `bash`, Python 3.9 or later and a fetched `origin/main`.
 
-It runs the tests, then scans every file git would publish and every commit in `origin/main..HEAD`. Every step runs even when an earlier one fails.
+It runs the tests, then scans every file git would publish, the current branch name and every commit in `origin/main..HEAD`. Every step runs even when an earlier one fails.
+
+Every tracked `test*.py` must be loaded by the run, every loaded one must be tracked, and at least one test must pass.
+
+A caller that depends on the gate must also require the last line `gates: pass <expected short sha>`.
+
+A file that your own git ignore rules hide is not scanned, because it is not pushed.
 
 | Exit code | Last line | Meaning |
 |---|---|---|
 | 0 | `gates: pass <short sha>` | The commit may be pushed |
-| 1 | `gates: fail` | A test or the scan failed, no test was found, `origin/main` is missing, or the tree has uncommitted changes |
+| 1 | `gates: fail` | A test or the scan failed, the test run ended early, `origin/main` is missing, `HEAD` moved, the index hides changes, or the tree has uncommitted changes |
 
 The lines above the last one give the reason.
 
 ## Banned names
 
-The list lives outside the repository. It has one name per line and ignores case. A line that starts with `re:` is a regular expression. Blank lines and lines that start with `#` are skipped.
+The list lives outside the repository. Give its absolute path. It has one name per line and ignores case. A name of several words is also found when it wraps over lines. A line that starts with `re:` is a regular expression. Blank lines and lines that start with `#` are skipped. A comment after a name is an error.
 
 ## Run the scan alone
 
 ```sh
 python3 -I tools/scan.py --tree
+python3 -I tools/scan.py --branch
 python3 -I tools/scan.py --commits origin/main..HEAD
 python3 -I tools/scan.py --text body.txt
 ```
@@ -37,7 +44,7 @@ The modes can be combined. Use `--text` on a pull request body, an issue or a re
 |---|---|
 | 0 | Clean |
 | 1 | At least one hit |
-| 2 | The scan could not check: the variable is unset, a list is missing or empty, a regular expression is bad, git failed, a file cannot be read, the range is bad or no mode was given. It wins over 1 |
+| 2 | The scan could not check: the variable is unset, a list is missing, empty or (the file list) unsorted, a regular expression is bad, git failed, a file cannot be read, the range is bad or reversed, the history is shallow or grafted, a commit is not UTF-8 or no mode was given. It wins over 1 |
 
 ## Read a hit
 
@@ -48,7 +55,9 @@ A hit names a place and a rule. It never prints the matched text.
 | `<path>:<line>` | A line in a file |
 | `commit <sha> <path>:<line>` | A line in a file as that commit added it |
 | `commit <sha> message:<line>` | A line in a commit message |
-| `commit <sha> author` or `committer` | The name or address on a commit |
+| `commit <sha> author`, `committer` or `tagger` | The name or address on a commit or on a tag it merged |
+| `commit <sha> header:<line>` | An extra header of a commit |
+| `branch` | The current branch name |
 | `text:<line>` | A line in the `--text` file |
 | `path #<n>` | The path itself has a hit, so it is not printed |
 

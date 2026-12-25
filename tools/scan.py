@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import collections
 import os
 import re
 import stat
@@ -12,6 +13,12 @@ BANNED_VARIABLE = "SDLC_GATE_BANNED_NAMES"
 PACKAGE_LIST = "tools/package-files.txt"
 GIT_SYMLINK = b"120000"
 GIT_SUBMODULE = b"160000"
+NOREPLY_ADDRESS = re.compile(
+    r"(?:\d+\+)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?"
+    r"@users\.noreply\.github\.com",
+    re.IGNORECASE,
+)
+UTF8_NAMES = {b"utf-8", b"utf8"}
 KNOWN_HEADERS = {
     b"tree",
     b"parent",
@@ -28,24 +35,48 @@ KIT_ALLOWED_FILES = {
     "README.md",
 }
 KIT_ALLOWED_FOLDER = "docs/"
-KIT_NAME = re.compile(
-    r"(?<![A-Za-z0-9_-])" + "ak-" + r"[a-z0-9][a-z0-9-]*|" + "Agent" + "Kit"
+KIT_PRODUCT = re.compile("Agent" + "[Kk]it|AGENT" + "KIT")
+KIT_SKILL = re.compile(
+    r"(?<![A-Za-z0-9_-])(?i:ak-)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
 )
 
-MACHINE_PATHS = [
-    re.compile(r"(?:(?<![\w.~-])|(?<=/[a-z]))/(?:Users|home)/(\w[\w.-]*)"),
-    re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]{1,2}(?i:users)[\\/]{1,2}(\w[\w.-]*)"),
+HOME_PATH = re.compile(
+    r"(?:(?<![\w.~-])|(?<=/[A-Za-z])|(?<=-[IL])|(?<=://file)|(?<=/Data))"
+    r"/(?P<folder>(?i:users)|home)/(?P<user>\w[\w.-]*)(?P<more>/[\w.~$-])?"
+)
+OTHER_HOME_PATHS = [
+    re.compile(pattern)
+    for pattern in (
+        r"(?<![A-Za-z])[A-Za-z]:[\\/]{1,2}(?i:users)[\\/]{1,2}(\w[\w.-]*)",
+        r"(?<![\w-])-(?:Users|home)-(\w+)",
+        r"(?i:wsl(?:\$|\.localhost))[\\/]+[^\\/\s]+[\\/]+home[\\/]+(\w[\w.-]*)",
+    )
 ]
+ROUTE_BEFORE = re.compile(
+    r"(?:\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+|\]\("
+    r"|\b(?:href|src|to|action)="
+    r"|\b(?:get|post|put|patch|delete|route|redirect|navigate|push|fetch|visit"
+    r"|goto)\(\s*)[\"'`]?$"
+)
 PLACEHOLDER_USERS = {
+    "default",
     "example",
+    "linuxbrew",
     "name",
+    "node",
     "public",
+    "runner",
     "shared",
+    "ubuntu",
     "user",
     "username",
+    "vscode",
     "you",
     "your-name",
     "your-username",
+    "your_name",
+    "your_user",
+    "your_username",
     "yourname",
     "youruser",
 }
@@ -55,35 +86,48 @@ SECRET_SHAPES = [
     for pattern in (
         r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
         r"(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36,}",
+        r"(?<![A-Za-z0-9_])ghs_[A-Za-z0-9]+_eyJ[A-Za-z0-9_.-]{20,}",
         r"(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}",
         r"(?<![A-Za-z0-9_])gl(?:pat|dt|rt|ptt)-[A-Za-z0-9_-]{20,}",
-        r"(?<![A-Za-z0-9_])xox[abeoprs]-[A-Za-z0-9-]{10,}",
+        r"(?<![A-Za-z0-9_])xox[abcdeoprs]-[A-Za-z0-9-]{10,}",
         r"(?<![A-Za-z0-9_])xapp-\d-[A-Za-z0-9-]{20,}",
         r"hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{16,}",
         r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}",
-        r"(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}",
+        r"(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin|None)-[A-Za-z0-9_-]{20,}",
         r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{32,}",
         r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}",
         r"(?<![A-Za-z0-9_-])GOCSPX-[A-Za-z0-9_-]{28}",
         r"(?<![A-Za-z0-9_-])ya29\.[0-9A-Za-z_-]{20,}",
-        r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])",
+        r"(?<![A-Z0-9])(?:AKIA[0-9A-Z]{16}|ASIA(?=[A-Z]*[0-9])[0-9A-Z]{16})"
+        r"(?![A-Z0-9])",
         r"(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36}",
         r"(?<![A-Za-z0-9_])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
         r"(?<![A-Za-z0-9_])whsec_[A-Za-z0-9]{32,}",
-        r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}"
+        r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}"
         r"\.[A-Za-z0-9_-]*",
     )
 ]
+FILLER_TOKEN = re.compile(
+    r"(?:[A-Za-z0-9]{1,8}[_.-]){0,4}(?:AKIA|ASIA|AIza)?[xX*0_.-]{4,}"
+)
 CONNECTION = re.compile(
     r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
-    r"[^\s/:@\"'`]*:([^\s/@\"'`]+)@"
+    r"(?P<user>[^\s/:@\"'`]*):(?P<password>[^\s/@\"'`]+)@"
+    r"(?P<host>[^\s/:\"'`?#]*)"
+)
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+BEARER = re.compile(
+    r"(?i:authorization)[\"'`]?\]?\s*[:=,]\s*[\"'`]?(?i:bearer)\s+"
+    r"([A-Za-z0-9._~+/=-]{16,})"
 )
 ASSIGNMENT = re.compile(
     r"(?P<suffix>(?i:key|secret|token|password))"
-    r"[\"'`]?\]?"
+    r"(?:\\?[\"'`])?\]?"
     r"(?:\s*:\s*[A-Za-z_][\w.\[\]]*(?:\s*\|\s*None)?\s+(?==))?"
-    r"(?P<operator>\s*(?::=|=>|=(?!=)|:(?!:))\s*)"
-    r"(?:[rRbBuUfF]{0,2}(?P<quote>[\"'`])(?P<quoted>(?:\\.|(?!(?P=quote))[^\\])*)"
+    r"(?P<operator>\s*(?::=|=>|=(?!=)|:(?!:))\s*"
+    r"|(?<=[\"'`])\s*,\s*(?=[rRbBuUfF]{0,2}[\"'`]))"
+    r"(?:\\(?P<mark>[\"'])(?P<escaped>[^\\\"'`]*)\\(?P=mark)"
+    r"|[rRbBuUfF]{0,2}(?P<quote>[\"'`])(?P<quoted>(?:\\.|(?!(?P=quote))[^\\])*)"
     r"(?P=quote)"
     r"|(?P<bare>[^\s\"'`,;]+))"
 )
@@ -108,41 +152,59 @@ PLACEHOLDER_VALUES = {
 PLACEHOLDER_SHAPES = re.compile(
     r"^<.*>$"
     r"|^\$(?:\{.*|\(.*|[A-Za-z_][\w:]*|\d+)$"
+    r"|^\$[A-Za-z_]\w*/"
     r"|^%\w+%$"
     r"|^\{\{?.*\}\}?$"
     r"|\$\{|\{[A-Za-z_][\w.\[\]]*\}"
     r"|^[xX*.\u2022_-]+$"
-    r"|\.\.\.|\u2026"
+    r"|\.\.\.$"
 )
 PLACEHOLDER_WORDS = re.compile(
-    r"^(?:your|my)[-_ ]|[-_ ]here$"
+    r"^(?:your|my)(?:[-_ ][A-Za-z]+)+$|^(?:test|fake)[-_]|[-_ ]here$"
     r"|placeholder|change[-_]?me|replace[-_]?me|redacted|dummy|example",
     re.IGNORECASE,
 )
 FILE_PATH = re.compile(r"^(?:~|\.{1,2})/|^/[\w.-]+/")
-PLAIN_WORDS = re.compile(
-    r"[A-Za-z]+(?:[-_./:][A-Za-z]+)*"
-    r"|[a-z][a-z0-9]*(?:[-_./:][a-z][a-z0-9]*)+"
+KEY_CHORD = re.compile(
+    r"(?:(?:ctrl|control|alt|shift|cmd|command|meta|super|option|opt|win)\+)+"
+    r"\S{1,12}",
+    re.IGNORECASE,
 )
-CODE_REFERENCE = re.compile(r"[A-Za-z_]+|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+|[a-z]+(?:_[a-z0-9]+)+")
-BRACKETS = set("()[]{}")
+WORD_SEGMENT = re.compile(r"[a-z]+|(?=.{1,11}$)[a-z]+[0-9]+|[0-9]{1,8}")
+LOWER_IDENTIFIER = re.compile(r"[a-z]+(?:[_.-][a-z]+)*")
+CODE_REFERENCE = re.compile(
+    r"[A-Za-z_]+|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+|[a-z]+(?:_[a-z0-9]+)+"
+)
+CODE_CALL = re.compile(r"(?:[A-Za-z_][\w.]*)?[(\[{]")
+SYMBOLS = set("!@#$%^&*+=~?()[]{}")
 BARE_TOKEN = re.compile(r"[A-Za-z0-9+/_=.-]+")
 
-AI_TOOL = (
-    r"(?:claude(?:\s+(?:code|opus|sonnet|haiku|fable|\d)|\s*<|\]|\s*$)"
-    r"|codex|copilot|chatgpt|gpt-\d|gemini|cursor\s*agent|devin-ai"
-    r"|aider|opencode|windsurf)"
+TRAILER_TOOL = (
+    r"(?:claude(?:[\s-]+(?:code|opus|sonnet|haiku|fable|\d)|\s*<|\[bot\]|\]"
+    r"|\s*$)"
+    r"|codex|copilot|chatgpt|gpt-\d|gemini|cursor|devin-ai|aider|opencode"
+    r"|windsurf)"
+)
+FOOTER_TOOL = (
+    r"(?:claude|codex|copilot|chatgpt|gpt-[\w.]+|gemini|cursor|devin|aider"
+    r"|opencode|windsurf)"
 )
 ATTRIBUTION = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"^\s*(?:co-authored-by|assisted-by|generated-by)\s*:.*"
-        r"(?:anthropic\.com|openai\.com|\b" + AI_TOOL + ")",
-        r"^\W*(?:generated|created|written|authored)\s+(?:with|by)\s+\[?"
-        r"(?:claude\s*[.!]?\s*$|" + AI_TOOL + ")",
+        r"^\s*(?:co-authored-by|assisted-by|generated-by|made-with"
+        r"|signed-off-by)\s*:.*"
+        r"(?:anthropic\.com|openai\.com|cursor\.com|\b" + TRAILER_TOOL + ")",
+        r"^\W*(?:this\s+(?:pr|pull request|commit|change|code)\s+(?:was|is)\s+)?"
+        r"(?:generated|created|written|authored|built|made)\s+(?:with|by)\s+"
+        r"[\[*_`]*" + FOOTER_TOOL
+        + r"(?:[\s-]+(?:code|cli|agent|opus|sonnet|haiku|fable|v?\d[\d.]*))*"
+        r"[\]*_`]*(?:\s*\([^)]*\))?[\s.!*_`]*$",
         r"^\s*claude-session\s*:",
     )
 ]
+
+Banned = collections.namedtuple("Banned", "patterns wrapping")
 
 
 class CannotCheck(Exception):
@@ -162,7 +224,7 @@ class Report:
 
 
 def normalized(text):
-    return unicodedata.normalize("NFC", text)
+    return unicodedata.normalize("NFKC", text)
 
 
 def load_banned():
@@ -174,60 +236,122 @@ def load_banned():
             lines = handle.read().split("\n")
     except (OSError, UnicodeError):
         raise CannotCheck("the banned list cannot be read") from None
-    patterns = []
+    banned = Banned([], [])
     for number, line in enumerate(lines, 1):
         entry = normalized(line.strip())
         if not entry or entry.startswith("#"):
             continue
-        expression = entry[3:] if entry.startswith("re:") else re.escape(entry)
+        words = []
+        if entry.startswith("re:"):
+            expression = entry[3:].strip()
+        elif re.search(r"\s#", entry):
+            raise CannotCheck(
+                f"line {number} of the banned list has a comment after the name"
+            )
+        else:
+            words = entry.split()
+            expression = r"\s+".join(map(re.escape, words))
         try:
             if not expression:
                 raise re.error("empty")
-            patterns.append(re.compile(expression, re.IGNORECASE))
+            pattern = re.compile(expression, re.IGNORECASE)
         except (re.error, OverflowError, RecursionError):
             raise CannotCheck(
                 f"bad regular expression at line {number} of the banned list"
             ) from None
-    if not patterns:
+        banned.patterns.append(pattern)
+        if len(words) > 1:
+            banned.wrapping.append(pattern)
+    if not banned.patterns:
         raise CannotCheck("the banned list has no names")
-    return patterns
+    return banned
+
+
+def is_route(line, match):
+    return (
+        match.group("folder") != "Users"
+        and not match.group("more")
+        and bool(ROUTE_BEFORE.search(line[: match.start()]))
+    )
 
 
 def has_machine_path(line):
-    return any(
-        match.group(1).rstrip(".").lower() not in PLACEHOLDER_USERS
-        for pattern in MACHINE_PATHS
-        for match in pattern.finditer(line)
-    )
+    line = line.replace("\\/", "/")
+    users = [
+        match.group("user")
+        for match in HOME_PATH.finditer(line)
+        if not is_route(line, match)
+    ]
+    for pattern in OTHER_HOME_PATHS:
+        users += pattern.findall(line)
+    return any(user.rstrip(".").lower() not in PLACEHOLDER_USERS for user in users)
 
 
 def is_placeholder(value):
     return (
         not value
         or value.lower() in PLACEHOLDER_VALUES
+        or bool(FILLER_TOKEN.fullmatch(value))
         or bool(PLACEHOLDER_SHAPES.search(value))
         or bool(PLACEHOLDER_WORDS.search(value))
     )
 
 
-def looks_real(value, name, quoted, environment_style):
-    if is_placeholder(value) or FILE_PATH.search(value) or value[0].isspace():
+def is_words(value):
+    segments = re.split(r"[-_./:]", value)
+    if all(segment.isalpha() for segment in segments):
+        return True
+    return (
+        len(segments) > 1
+        and value == value.lower()
+        and segments[0][:1].isalpha()
+        and all(WORD_SEGMENT.fullmatch(segment) for segment in segments)
+    )
+
+
+def is_cased_letters(value):
+    return (
+        len(value) >= 20
+        and value.isalpha()
+        and not value.islower()
+        and not value.isupper()
+    )
+
+
+def looks_real(value, name, quoted, operator):
+    if not value or value[0].isspace() or FILE_PATH.search(value):
         return False
+    if is_placeholder(value) or value.lower() in re.split(r"[_.-]", name.lower()):
+        return False
+    environment_name = bool(ENVIRONMENT_NAME.fullmatch(name))
+    environment_style = environment_name and operator == "="
     if name.lower().endswith("password"):
         if len(value) < 6:
             return False
-        if quoted or environment_style:
+        if quoted:
+            return len(value.split()) < 5
+        if environment_style:
             return True
-        return not (CODE_REFERENCE.fullmatch(value) or BRACKETS & set(value))
+        return not (
+            CODE_CALL.match(value) or CODE_REFERENCE.fullmatch(value.rstrip(")]}:"))
+        )
     if len(value) < 8 or any(character.isspace() for character in value):
         return False
-    if environment_style:
-        return not value.isdigit() or len(value) >= 12
+    if KEY_CHORD.fullmatch(value):
+        return False
     mixed = any(c.isalpha() for c in value) and any(c.isdigit() for c in value)
-    if PLAIN_WORDS.fullmatch(value):
+    if name.lstrip("-.").lower() == "key":
+        return len(value) >= 20 and mixed and not is_words(value)
+    if environment_name and operator.strip() == "=" and is_cased_letters(value):
+        return True
+    if environment_style:
+        if value.isdigit():
+            return len(value) >= 12
+        return not LOWER_IDENTIFIER.fullmatch(value)
+    if is_words(value):
         return False
     if quoted:
-        return mixed or any(c in "!@#$%^&*+=~?" for c in value)
+        return mixed or bool(SYMBOLS & set(value))
     return mixed and bool(BARE_TOKEN.fullmatch(value))
 
 
@@ -237,46 +361,96 @@ def name_around(line, start, end):
     return line[start:end]
 
 
+def is_whole_argument(line, start):
+    before = line[:start]
+    if before[-1:] not in ('"', "'", "`"):
+        return False
+    outer = before[:-1].rstrip()
+    return not outer or outer.endswith(("(", "[", "{", ","))
+
+
 def has_assigned_secret(line):
     for match in ASSIGNMENT.finditer(line):
         name = name_around(line, match.start(), match.end("suffix"))
-        quoted = match.group("quote") is not None
-        value = match.group("quoted") if quoted else match.group("bare")
+        start = match.end("suffix") - len(name)
+        if "," in match.group("operator") and not is_whole_argument(line, start):
+            continue
+        value = match.group("escaped")
+        if value is None:
+            value = match.group("quoted")
+        quoted = value is not None
         if not quoted:
+            value = match.group("bare")
+            if is_placeholder(value):
+                continue
             value = value.rstrip(".")
-        environment_style = (
-            bool(ENVIRONMENT_NAME.fullmatch(name))
-            and match.group("operator") == "="
-        )
-        if looks_real(value, name, quoted, environment_style):
+        if looks_real(value, name, quoted, match.group("operator")):
             return True
     return False
 
 
+def has_token_shape(line):
+    return any(
+        not FILLER_TOKEN.fullmatch(match.group())
+        for shape in SECRET_SHAPES
+        for match in shape.finditer(line)
+    )
+
+
+def has_connection_password(line):
+    return any(
+        not is_placeholder(match.group("password"))
+        and not (
+            match.group("password") == match.group("user")
+            and match.group("host") in LOCAL_HOSTS
+        )
+        for match in CONNECTION.finditer(line)
+    )
+
+
+def has_bearer_token(line):
+    return any(
+        not is_placeholder(token)
+        and any(c.isalpha() for c in token)
+        and any(c.isdigit() for c in token)
+        for token in BEARER.findall(line)
+    )
+
+
 def has_secret(line):
     return (
-        any(shape.search(line) for shape in SECRET_SHAPES)
-        or any(
-            not is_placeholder(match.group(1))
-            for match in CONNECTION.finditer(line)
-        )
+        has_token_shape(line)
+        or has_connection_password(line)
+        or has_bearer_token(line)
         or has_assigned_secret(line)
+    )
+
+
+def names_the_kit(line):
+    return bool(KIT_PRODUCT.search(line)) or any(
+        not match.group().rsplit("-", 1)[1].isdigit()
+        for match in KIT_SKILL.finditer(line)
     )
 
 
 def line_rules(line, banned, kit_allowed):
     line = normalized(line)
-    if any(pattern.search(line) for pattern in banned):
+    if any(pattern.search(line) for pattern in banned.patterns):
         yield "banned-name"
     if has_machine_path(line):
         yield "machine-path"
     if has_secret(line):
         yield "secret"
-    if not kit_allowed and KIT_NAME.search(line):
+    if not kit_allowed and names_the_kit(line):
         yield "kit-name"
 
 
 def check_lines(report, where, text, banned, kit_allowed=False, message=False):
+    text = re.sub(r"\r\n?", "\n", normalized(text.replace("\ufeff", "")))
+    for pattern in banned.wrapping:
+        for match in pattern.finditer(text):
+            number = text.count("\n", 0, match.start()) + 1
+            report.hit(f"{where}:{number}", "banned-name")
     for number, line in enumerate(text.split("\n"), 1):
         for rule in line_rules(line, banned, kit_allowed):
             report.hit(f"{where}:{number}", rule)
@@ -345,10 +519,12 @@ def read_package_list(repository):
             lines = handle.read().split(b"\n")
     except OSError:
         raise CannotCheck(f"{PACKAGE_LIST} cannot be read") from None
-    listed = {line: number for number, line in enumerate(lines, 1) if line}
-    if not listed:
+    entries = [line for line in lines if line]
+    if not entries:
         raise CannotCheck(f"{PACKAGE_LIST} is empty")
-    return listed
+    if entries != sorted(set(entries)):
+        raise CannotCheck(f"{PACKAGE_LIST} is not sorted and unique")
+    return {line: number for number, line in enumerate(lines, 1) if line}
 
 
 def tree_files(repository):
@@ -418,7 +594,7 @@ def check_identity(report, where, role, identity, banned):
     for value in (name, address):
         for rule in line_rules(value, banned, False):
             report.hit(f"{where} {role}", rule)
-    allowed = address.lower().endswith("@users.noreply.github.com")
+    allowed = bool(NOREPLY_ADDRESS.fullmatch(address))
     if role == "committer" and address.lower() == "noreply@github.com":
         allowed = True
     if not allowed:
@@ -455,23 +631,30 @@ def changed_entries(repository, commit, parents):
     return set.intersection(*changes)
 
 
+def check_header(report, where, name, value, banned):
+    if name == "mergetag":
+        for line in value.split("\n\n")[0].split("\n"):
+            if line.startswith("tagger "):
+                check_identity(report, where, "tagger", line[7:], banned)
+    check_lines(report, f"{where} header", f"{name} {value}", banned)
+
+
 def check_commit(report, repository, commit, banned):
     where = f"commit {commit[:12]}"
     fields, message = parse_commit(repository.git("cat-file", "commit", commit))
-    headers = dict(fields)
+    encoding = dict(fields).get(b"encoding", b"utf-8")
+    if encoding.lower() not in UTF8_NAMES:
+        raise CannotCheck(f"{where} declares an encoding that is not UTF-8")
     try:
-        encoding = headers.get(b"encoding", b"utf-8").decode("ascii")
         for name, value in fields:
             if name in (b"author", b"committer"):
                 check_identity(
-                    report, where, name.decode(), value.decode(encoding), banned
+                    report, where, name.decode(), value.decode(), banned
                 )
             elif name not in KNOWN_HEADERS:
-                check_lines(
-                    report, f"{where} header", value.decode(encoding), banned
-                )
-        text = message.decode(encoding)
-    except (UnicodeError, LookupError):
+                check_header(report, where, name.decode(), value.decode(), banned)
+        text = message.decode()
+    except UnicodeError:
         raise CannotCheck(f"{where} has text that cannot be decoded") from None
     check_lines(report, f"{where} message", text, banned, message=True)
 
@@ -494,14 +677,45 @@ def check_commit(report, repository, commit, banned):
         check_content(report, label, path, data, banned)
 
 
+def check_history_is_whole(repository):
+    if repository.git("rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise CannotCheck("the repository is shallow")
+    common = repository.git("rev-parse", "--git-common-dir")[:-1]
+    grafts = os.path.join(repository.root, common, b"info", b"grafts")
+    if os.path.exists(grafts) and os.path.getsize(grafts):
+        raise CannotCheck("the repository has grafts")
+
+
+def resolve_commit(repository, name):
+    try:
+        return repository.git("rev-parse", "--verify", "--quiet", name + "^{commit}")
+    except CannotCheck:
+        raise CannotCheck("bad commit range") from None
+
+
 def check_commits(report, repository, revisions, banned):
-    if not revisions or revisions.startswith("-"):
+    if not revisions or revisions.startswith(("-", "^")):
         raise CannotCheck("bad commit range")
+    check_history_is_whole(repository)
+    ends = {
+        resolve_commit(repository, end or "HEAD")
+        for end in re.split(r"\.\.\.?", revisions)
+    }
     found = repository.git(
         "rev-list", "--reverse", "--end-of-options", revisions, "--"
+    ).split()
+    if not found and len(ends) > 1:
+        raise CannotCheck("the commit range is reversed")
+    for commit in found:
+        check_commit(report, repository, commit.decode(), banned)
+
+
+def check_branch(report, repository, banned):
+    name = repository.git("rev-parse", "--abbrev-ref", "HEAD").decode(
+        "utf-8", "surrogateescape"
     )
-    for commit in found.decode().split():
-        check_commit(report, repository, commit, banned)
+    for rule in line_rules(name.strip(), banned, False):
+        report.hit("branch", rule)
 
 
 def check_text(report, location, banned):
@@ -533,14 +747,16 @@ def attempt(report, check, *arguments):
 
 def scan(report, arguments):
     banned = load_banned()
-    if arguments.tree or arguments.commits is not None:
+    if arguments.tree or arguments.branch or arguments.commits:
         repository = Repository()
         if arguments.tree:
             attempt(report, check_tree, repository, banned)
-        if arguments.commits is not None:
-            attempt(report, check_commits, repository, arguments.commits, banned)
-    if arguments.text is not None:
-        attempt(report, check_text, arguments.text, banned)
+        for revisions in arguments.commits or []:
+            attempt(report, check_commits, repository, revisions, banned)
+        if arguments.branch:
+            attempt(report, check_branch, repository, banned)
+    for location in arguments.text or []:
+        attempt(report, check_text, location, banned)
 
 
 def main():
@@ -549,13 +765,12 @@ def main():
         stream.reconfigure(errors="backslashreplace")
     parser = Arguments(prog="scan.py", allow_abbrev=False)
     parser.add_argument("--tree", action="store_true")
-    parser.add_argument("--commits", metavar="RANGE")
-    parser.add_argument("--text", metavar="FILE")
+    parser.add_argument("--branch", action="store_true")
+    parser.add_argument("--commits", metavar="RANGE", action="append")
+    parser.add_argument("--text", metavar="FILE", action="append")
     arguments = parser.parse_args()
     if not (
-        arguments.tree
-        or arguments.commits is not None
-        or arguments.text is not None
+        arguments.tree or arguments.branch or arguments.commits or arguments.text
     ):
         parser.error("no mode")
     report = Report()

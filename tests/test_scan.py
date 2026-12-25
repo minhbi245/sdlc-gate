@@ -1,3 +1,4 @@
+import atexit
 import os
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ PATTERN_SAMPLE = "PROJ-" + "QZ" + "4471"
 IGNORED_NAME = "Commented" + "Out" + "Name"
 AUTHOR = "1234+dev@users.noreply.github.com"
 OUTSIDER = "someone" + "@" + "mail.invalid"
+TWO_WORDS = ["Acme", "Gizmos"]
 
 MIXED = "q7Rm2Xv9Lp4Ns8Tz"
 
@@ -41,6 +43,12 @@ def windows_path(user):
     return "C:" + "\\Use" + "rs\\" + user + "\\work"
 
 
+def vendor(*parts, body="a1B2c3D4", times=5):
+    return "".join(parts) + body * times
+
+
+JWT = ".".join(["ey" + "J" + "hbGciOiJI", "ey" + "J" + "zdWIiOiIx", "c2lnbmF0dXJl"])
+LOWER_KEY = "api_" + "key"
 KEY_NAME = "API_" + "KEY"
 PASS_NAME = "pass" + "word"
 TOKEN_NAME = "auth_" + "token"
@@ -60,7 +68,41 @@ SECRETS = {
     "aws": "AK" + "IA" + "ABCD2345EFGH6789",
     "npm": "np" + "m_" + "a1B2c3" * 6,
     "stripe": "sk" + "_live_" + "a1B2c3" * 4,
-    "jwt": ".".join(["ey" + "J" + "hbGciOiJI", "ey" + "J" + "zdWIiOiIx", "c2lnbmF0dXJl"]),
+    "jwt": JWT,
+    "github stateless": "gh" + "s_123456_" + JWT,
+    "github stateless cut": "gh" + "s_123456_" + "ey" + "J" + "a1B2c3D4" * 4,
+    **{f"github {c}": vendor("gh", c, "_") for c in "ousr"},
+    **{f"gitlab {c}": vendor("gl", c, "-", times=3) for c in ("dt", "rt", "ptt")},
+    **{f"slack {c}": vendor("xo", "x", c, "-", times=2) for c in "abcdeoprs"},
+    "slack app": vendor("xap", "p-1-", times=4),
+    "slack hook": vendor(
+        "https://hooks.sl", "ack.com/services/T0A1B2C3/B0D4E5F6/", times=3
+    ),
+    **{
+        f"openai {c}": vendor("s", "k-", c, "-")
+        for c in ("svcacct", "admin", "None")
+    },
+    "google oauth": "GOC" + "SPX-" + ("a1B2c3D" * 4),
+    "google access": vendor("ya", "29.", times=3),
+    "aws session": "AS" + "IA" + "ABCD2345EFGH6789",
+    **{
+        f"stripe {a} {b}": vendor(a, "_", b, "_", times=3)
+        for a, b in (("rk", "live"), ("sk", "test"), ("rk", "test"))
+    },
+    "webhook": vendor("whs", "ec_", times=4),
+    "word and hex": assign(KEY_NAME, quoted("shp" + "at_" + "f0a1" * 8), " = "),
+    "prefixed yaml": assign(LOWER_KEY, "prod-" + "abc123def456ghi", ": "),
+    "escaped json": 'curl -d "{\\"' + LOWER_KEY + '\\": \\"' + MIXED + '\\"}"',
+    "call default": "os.getenv(" + quoted(KEY_NAME) + ", " + quoted(MIXED) + ")",
+    "uuid": assign(LOWER_KEY, quoted("a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6"), " = "),
+    "underscored": assign(SECRET_NAME, quoted("s3cr3t_k3y_v1_f9a8b7c6"), " = "),
+    "bracketed key": assign(LOWER_KEY, quoted("Ab(cdEf)gh"), " = "),
+    "bracketed password": assign(PASS_NAME, quoted("MyP@ss(123)"), ": "),
+    "cased letters": assign(KEY_NAME, quoted("AbCdEfGhIjKlMnOpQrStUvWx"), " = "),
+    "prod url": "postgres" + "://app:my-prod-s3cr3t-99@db.prod/app",
+    "ellipsis url": "postgres" + "://app:p4ss...9999@db.prod/app",
+    "bearer": "Authori" + "zation: Bea" + "rer " + MIXED + "3Wk5Yn",
+    "long bare key": assign("k" + "ey", MIXED + "ab12", ": "),
     "connection": "postgres" + "://app:" + MIXED + "@db.test/app",
     "env assignment": assign(KEY_NAME, MIXED),
     "env words": assign("DB_" + "PASSWORD", "correcthorse"),
@@ -108,6 +150,31 @@ PLACEHOLDERS = [
     "risk-assessment-of-the-whole-release-process-and-more",
     "gh" + "p_short",
     "-----BEGIN " + "PUBLIC KEY-----",
+    assign("SSH_" + "KEY", "$HOME/.ssh/id_ed25519"),
+    assign("K" + "EY", quoted("$dir/server.pem")),
+    "{" + assign(quoted("k" + "ey"), quoted("ctrl+shift+p"), ": ") + "}",
+    assign("k" + "ey", "v2-deps-20", ": "),
+    assign("POSTGRES_" + "PASSWORD", "postgres"),
+    "postgres" + "://postgres:postgres@localhost:5432/app",
+    "postgres" + "://admin:admin@127.0.0.1/app",
+    assign("GH_" + "TOKEN", "gh" + "p_" + "x" * 36),
+    "gh" + "p_" + "0" * 36,
+    assign("OPENAI_API_" + "KEY", "sk-" + "x" * 16),
+    assign(KEY_NAME, "test-key"),
+    assign(KEY_NAME, "fake-abc123def456"),
+    assign(KEY_NAME, "example-abc123def456"),
+    assign(KEY_NAME, "sk-ant-..."),
+    assign("cache_" + "key", quoted("item-12345"), " = "),
+    "dict(" + assign("k" + "ey", quoted("utf-8-sig")) + ")",
+    assign("PRIMARY_" + "KEY", "username"),
+    assign(PASS_NAME, quoted("Must be at least 8 characters"), " = "),
+    "Shortcut " + assign("hot" + "key", "Ctrl+Alt+2", ": "),
+    "ASIAN" + "DEVELOPMENTBANK",
+    assign("sort_" + "key", quoted("core.state.v1"), " = "),
+    "Authori" + "zation: Bea" + "rer <token>",
+    "Authori" + "zation: Bea" + "rer $TOKEN",
+    "helper(" + quoted("DB_") + " + " + quoted("PASS" + "WORD")
+    + ", " + quoted("correcthorse") + ")",
 ]
 
 
@@ -128,13 +195,9 @@ def clean_env(home):
 
 class Sandbox:
     def __init__(self, base):
-        self.base = os.path.realpath(base)
-        self.root = os.path.join(self.base, "repo with space")
-        self.banned = os.path.join(self.base, "banned names.txt")
-        home = os.path.join(self.base, "home")
+        self.locate(base)
         os.makedirs(self.root)
-        os.makedirs(home)
-        self.env = clean_env(home)
+        os.makedirs(self.env["HOME"])
         self.write_banned(
             ["# " + IGNORED_NAME, "", NAME, ACCENTED, "re:" + PATTERN]
         )
@@ -145,6 +208,20 @@ class Sandbox:
         self.listed = []
         self.add_listed("README.md", "sample\n")
         self.base_commit = self.commit("chore: start")
+
+    def locate(self, base):
+        self.base = os.path.realpath(base)
+        self.root = os.path.join(self.base, "repo with space")
+        self.banned = os.path.join(self.base, "banned names.txt")
+        self.env = clean_env(os.path.join(self.base, "home"))
+
+    def copy_to(self, base):
+        shutil.copytree(self.base, base, dirs_exist_ok=True, symlinks=True)
+        copy = type(self).__new__(type(self))
+        copy.locate(base)
+        copy.listed = list(self.listed)
+        copy.base_commit = self.base_commit
+        return copy
 
     def git(self, *args, **env):
         done = subprocess.run(
@@ -197,13 +274,25 @@ class Sandbox:
         return full
 
 
+TEMPLATES = {}
+
+
+def fresh_sandbox(base, build=Sandbox):
+    if build not in TEMPLATES:
+        folder = tempfile.TemporaryDirectory(prefix="template ")
+        atexit.register(folder.cleanup)
+        TEMPLATES[build] = build(folder.name)
+    return TEMPLATES[build].copy_to(base)
+
+
 class ScanCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="scan test ")
         self.addCleanup(folder.cleanup)
-        self.box = Sandbox(folder.name)
+        self.box = fresh_sandbox(folder.name)
         self.sensitive = [NAME, ACCENTED, PATTERN, PATTERN_SAMPLE, MIXED, OUTSIDER]
         self.sensitive += SECRETS.values()
+        self.sensitive.append(" ".join(TWO_WORDS))
 
     def scan(self, *args, banned=True, env=None, cwd=None):
         run_env = dict(self.box.env, **(env or {}))
@@ -242,6 +331,28 @@ class ScanCase(unittest.TestCase):
 
     def short(self, commit):
         return commit[:12]
+
+    def raw_commit(self, message=b"feat: x\n", extra=b"", author=None):
+        tree = self.box.git("rev-parse", "HEAD^{tree}")
+        parent = self.box.git("rev-parse", "HEAD")
+        address = (author or AUTHOR).encode()
+        lines = [
+            b"tree " + tree.encode(),
+            b"parent " + parent.encode(),
+            b"author dev <" + address + b"> 1700000000 +0000",
+            b"committer dev <" + AUTHOR.encode() + b"> 1700000000 +0000",
+        ]
+        raw = b"\n".join(lines) + b"\n" + extra + b"\n" + message
+        commit = subprocess.run(
+            ["git", "hash-object", "-t", "commit", "-w", "--literally", "--stdin"],
+            cwd=self.box.root,
+            env=self.box.env,
+            input=raw,
+            stdout=subprocess.PIPE,
+            check=True,
+        ).stdout.decode().strip()
+        self.box.git("update-ref", "refs/heads/main", commit)
+        return self.short(commit)
 
 
 class BannedNameRule(ScanCase):
@@ -306,6 +417,32 @@ class BannedNameRule(ScanCase):
         self.assertIn(f"commit {short} path #2:1: banned-name", lines)
 
 
+    def test_two_word_name_wrapped_over_two_lines_is_found(self):
+        self.box.write_banned([" ".join(TWO_WORDS)])
+        self.box.add_listed("notes.md", "made by " + "\n  ".join(TWO_WORDS) + "\n")
+        self.assert_hits(["notes.md:1: banned-name"], "--tree")
+
+    def test_space_after_the_expression_mark_is_not_part_of_it(self):
+        self.box.write_banned(["re: " + PATTERN])
+        self.assert_hits(["text:1: banned-name"], *self.text(PATTERN_SAMPLE))
+
+    def test_comment_after_a_name_cannot_be_checked(self):
+        self.box.write_banned([NAME + " # a customer"])
+        self.assert_cannot_check(*self.text("fine"))
+
+    def test_full_width_letters_still_match(self):
+        wide = "".join(chr(ord(c) + 0xFEE0) for c in NAME)
+        self.sensitive.append(wide)
+        self.assert_hits(["text:1: banned-name"], *self.text(wide))
+
+    def test_decomposed_list_entry_matches_composed_text(self):
+        self.box.write_banned(["Qua\u0309ng Zyxo"])
+        self.assert_hits(["text:1: banned-name"], *self.text(ACCENTED))
+
+    def test_carriage_returns_end_lines(self):
+        self.assert_hits(["text:2: banned-name"], *self.text("fine\r" + NAME))
+
+
 class MachinePathRule(ScanCase):
     def test_home_folders_of_three_systems_are_found(self):
         samples = [
@@ -334,6 +471,40 @@ class MachinePathRule(ScanCase):
         self.assert_clean(*self.text("\n".join(samples)))
 
 
+    def test_home_paths_behind_flags_schemes_and_escapes_are_found(self):
+        samples = [
+            "-I" + mac_path("jdoe"),
+            "-L" + linux_path("jdoe"),
+            "~/.claude/projects/-Use" + "rs-jdoe-work",
+            "vscode://file" + mac_path("jdoe"),
+            "/System/Volumes/Data" + mac_path("jdoe"),
+            "/use" + "rs/alice/project",
+            "\\/Use" + "rs\\/alice\\/work",
+            "/mnt/C" + mac_path("alice"),
+            "\\\\wsl$\\Ubuntu\\ho" + "me\\alice\\work",
+            "cd /ho" + "me/jdoe",
+            assign("HOME", "/ho" + "me/jdoe"),
+        ]
+        hits = [f"text:{n}: machine-path" for n in range(1, len(samples) + 1)]
+        self.assert_hits(hits, *self.text("\n".join(samples)))
+
+    def test_routes_links_and_service_accounts_pass(self):
+        samples = [
+            "GET /ho" + "me/feed",
+            'router.get("/ho' + 'me/dashboard", handler)',
+            "[Home](/ho" + "me/getting-started)",
+            mac_path("your_name"),
+            windows_path("Default"),
+            linux_path("runner"),
+            linux_path("linuxbrew"),
+            linux_path("node"),
+            linux_path("ubuntu"),
+            linux_path("vscode"),
+            "take-ho" + "me-pay",
+        ]
+        self.assert_clean(*self.text("\n".join(samples)))
+
+
 class SecretRule(ScanCase):
     def test_every_kind_of_secret_is_found(self):
         code, lines = self.scan(*self.text("\n".join(SECRETS.values())))
@@ -353,6 +524,13 @@ class SecretRule(ScanCase):
     def test_unclosed_quote_after_many_backslashes_finishes(self):
         line = assign(KEY_NAME, '"' + "\\" * 60, " = ")
         self.assert_clean(*self.text(line))
+
+    def test_assigned_secret_in_a_file_name_is_not_printed(self):
+        value = "a1b2c3d4-e5f6-a7b8-c9d0-" + "e1f2a3b4c5d6"
+        self.sensitive.append(value)
+        self.box.add_listed(assign(LOWER_KEY, value) + ".txt", "fine\n")
+        _, lines = self.scan("--tree")
+        self.assertIn("path #2: secret", lines)
 
     def test_secret_in_a_path_is_reported_by_number(self):
         self.box.add_listed("x-" + SECRETS["aws"], "fine\n")
@@ -380,6 +558,23 @@ class KitNameRule(ScanCase):
             self.box.add_listed(name, f"{self.skill} {self.product}\n")
         self.assert_clean("--tree")
 
+    def test_other_spellings_are_found(self):
+        samples = [
+            "Agent" + "kit",
+            "AGENT" + "KIT_HOME",
+            "AK" + "-COOK",
+            "ak" + "-Cook",
+        ]
+        hits = [f"text:{n}: kit-name" for n in range(1, len(samples) + 1)]
+        self.assert_hits(hits, *self.text("\n".join(samples)))
+
+    def test_numbered_names_pass(self):
+        self.assert_clean(*self.text("ak-47\nregion = 'ak-west-1'\nAK-47"))
+
+    def test_folder_that_only_starts_like_the_docs_folder_is_checked(self):
+        self.box.add_listed("docs-notes.md", self.product + "\n")
+        self.assert_hits(["docs-notes.md:1: kit-name"], "--tree")
+
     def test_words_that_only_contain_the_letters_pass(self):
         self.box.add_listed("notes.md", "peak-load, break-even, agentkit.py\n")
         self.assert_clean("--tree")
@@ -398,6 +593,14 @@ class NotListedRule(ScanCase):
         self.box.add_listed(".gitignore", "local.txt\n")
         self.box.write("local.txt", NAME + "\n")
         self.assert_clean("--tree")
+
+    def test_unsorted_package_list_cannot_be_checked(self):
+        self.box.write(PACKAGE_LIST, PACKAGE_LIST + "\nREADME.md\n")
+        self.assert_cannot_check("--tree")
+
+    def test_package_list_with_a_repeat_cannot_be_checked(self):
+        self.box.write(PACKAGE_LIST, "README.md\nREADME.md\n" + PACKAGE_LIST + "\n")
+        self.assert_cannot_check("--tree")
 
     def test_missing_package_list_cannot_be_checked(self):
         os.remove(self.box.path(PACKAGE_LIST))
@@ -457,6 +660,27 @@ class FileKindRule(ScanCase):
         self.assertEqual(code, 1)
         self.assertIn("nested/: file-kind", lines)
 
+    def test_submodule_in_history_is_found(self):
+        self.box.git(
+            "update-index", "--add", "--cacheinfo",
+            f"160000,{self.box.base_commit},sub",
+        )
+        self.box.git("commit", "-q", "-m", "chore: sub")
+        commit = self.short(self.box.git("rev-parse", "HEAD"))
+        self.assert_hits([f"commit {commit} sub: file-kind"], *self.range())
+
+    def test_link_checked_out_as_a_plain_file_is_found(self):
+        self.box.git("config", "core.symlinks", "false")
+        self.box.add_listed("link", "target")
+        blob = self.box.git("hash-object", "-w", "link")
+        self.box.git("update-index", "--add", "--cacheinfo", f"120000,{blob},link")
+        self.assert_hits(["link: file-kind"], "--tree")
+
+    def test_path_with_a_control_character_is_not_printed(self):
+        self.box.add_listed("a\tb.md", NAME + "\n")
+        _, lines = self.scan("--tree")
+        self.assertEqual(lines, ["path #2:1: banned-name"])
+
     def test_executable_utf8_file_passes(self):
         self.box.add_listed("run.sh", "echo caf\u00e9\n")
         os.chmod(self.box.path("run.sh"), 0o755)
@@ -499,6 +723,56 @@ class CommitAuthorRule(ScanCase):
         self.assert_clean(*self.range())
 
 
+    def test_addresses_that_only_look_like_noreply_are_found(self):
+        suffix = "@users.noreply.github.com"
+        for address in (
+            suffix,
+            "alice" + "@" + "corp.invalid" + suffix,
+            "alice smith" + suffix,
+            "dev" + suffix + ".mail.invalid",
+        ):
+            self.box.base_commit = self.box.git("rev-parse", "HEAD")
+            commit = self.raw_commit(author=address)
+            self.assert_hits([f"commit {commit} author: commit-author"], *self.range())
+
+    def test_bot_noreply_address_passes(self):
+        self.raw_commit(author="41+ci[bot]@users.noreply.github.com")
+        self.assert_clean(*self.range())
+
+    def test_tagger_of_a_merged_tag_is_checked(self):
+        tag = (
+            b"mergetag object " + self.box.base_commit.encode() + b"\n"
+            b" type commit\n tag v1\n"
+            b" tagger dev <" + OUTSIDER.encode() + b"> 1700000000 +0000\n"
+            b" \n release\n"
+        )
+        commit = self.raw_commit(extra=tag)
+        self.assert_hits([f"commit {commit} tagger: commit-author"], *self.range())
+
+
+class CommitText(ScanCase):
+    def test_extra_header_value_is_checked(self):
+        commit = self.raw_commit(extra=b"x-note " + NAME.encode() + b"\n")
+        self.assert_hits([f"commit {commit} header:1: banned-name"], *self.range())
+
+    def test_extra_header_name_is_checked(self):
+        commit = self.raw_commit(extra=b"x-" + NAME.encode() + b" clean\n")
+        self.assert_hits([f"commit {commit} header:1: banned-name"], *self.range())
+
+    def test_other_encoding_cannot_be_checked(self):
+        self.raw_commit(extra=b"encoding hz\n")
+        self.assert_cannot_check(*self.range())
+
+    def test_message_that_cannot_be_decoded_cannot_be_checked(self):
+        self.raw_commit(message=b"caf\xe9\n")
+        self.assert_cannot_check(*self.range())
+
+    def test_byte_order_mark_does_not_hide_an_attribution_line(self):
+        line = "\ufeffCo-Auth" + "ored-By: Claude <no" + "reply@anthropic.com>"
+        commit = self.raw_commit(message=line.encode() + b"\n")
+        self.assert_hits([f"commit {commit} message:1: attribution"], *self.range())
+
+
 class AttributionRule(ScanCase):
     lines = [
         "Co-Auth" + "ored-By: Claude <no" + "reply@anthropic.com>",
@@ -509,11 +783,22 @@ class AttributionRule(ScanCase):
         "Gener" + "ated with Claude",
         "Co-Auth" + "ored-By: Claude",
         "Claude-Sess" + "ion: https://claude.ai/code/session_abc",
+        "Co-auth" + "ored-by: claude[bot] <9+claude[bot]@users.noreply.github.com>",
+        "Made-" + "with: Cursor",
+        "Signed-off" + "-by: Claude <no" + "reply@anthropic.com>",
+        "Co-Auth" + "ored-By: Claude-Code <1+cc@users.noreply.github.com>",
+        "Co-Auth" + "ored-By: Cursor <no" + "reply@cursor.com>",
+        "Gener" + "ated with **Claude Code**",
+        "This PR was gener" + "ated by Codex.",
+        "Bui" + "lt with Claude Code",
     ]
     human = [
         "Co-Auth" + "ored-By: Claude Dupont <7+cd@users.noreply.github.com>",
         "docs: explain how files generated by Codex are checked",
         "Generated with the release script",
+        "- Gener" + "ated by Codex fixtures are rejected",
+        "- Crea" + "ted with Copilot instructions in mind",
+        "Gener" + "ated by Codex are only the files in dist/.",
     ]
 
     def test_attribution_lines_in_a_text_are_found(self):
@@ -559,6 +844,32 @@ class History(ScanCase):
         self.box.commit("docs: mine")
         self.box.git("merge", "-q", "--no-ff", "-m", "chore: merge", "main")
         self.assert_clean(*self.range())
+
+    def leak_then_remove(self):
+        self.box.add_listed("notes.md", NAME + "\n")
+        self.box.commit("docs: add")
+        self.box.remove("notes.md")
+        return self.box.commit("docs: remove")
+
+    def test_commits_of_a_merged_side_branch_are_read(self):
+        self.box.git("checkout", "-q", "-b", "side")
+        self.box.add_listed("notes.md", NAME + "\n")
+        added = self.short(self.box.commit("docs: add"))
+        self.box.remove("notes.md")
+        self.box.commit("docs: remove")
+        self.box.git("checkout", "-q", "main")
+        self.box.git("merge", "-q", "--no-ff", "-m", "chore: merge", "side")
+        self.assert_hits([f"commit {added} notes.md:1: banned-name"], *self.range())
+
+    def test_shallow_history_cannot_be_checked(self):
+        head = self.leak_then_remove()
+        self.box.write(".git/shallow", head + "\n")
+        self.assert_cannot_check(*self.range())
+
+    def test_grafted_history_cannot_be_checked(self):
+        head = self.leak_then_remove()
+        self.box.write(".git/info/grafts", f"{head} {self.box.base_commit}\n")
+        self.assert_cannot_check(*self.range())
 
     def test_first_commit_of_a_repository_is_read(self):
         self.box.git("checkout", "-q", "--orphan", "fresh")
@@ -618,6 +929,22 @@ class CannotCheck(ScanCase):
         self.assert_cannot_check("--commits", "")
         self.assert_cannot_check("--commits=--all")
 
+    def test_range_that_only_excludes(self):
+        self.assert_cannot_check("--commits", "^HEAD")
+
+    def test_range_that_ends_at_a_file(self):
+        blob = self.box.git("rev-parse", "HEAD:README.md")
+        self.box.git("update-ref", "refs/tags/blob", blob)
+        self.assert_cannot_check("--commits", "blob")
+        self.assert_cannot_check("--commits", "HEAD..blob")
+
+    def test_reversed_range(self):
+        self.box.commit("docs: " + NAME)
+        self.assert_cannot_check("--commits", "HEAD.." + self.box.base_commit)
+
+    def test_text_with_a_null_byte(self):
+        self.assert_cannot_check(*self.text(b"a\0b"))
+
     def test_missing_text_file(self):
         self.assert_cannot_check("--text", self.box.path(NAME))
 
@@ -639,6 +966,27 @@ class CannotCheck(ScanCase):
 
 
 class Modes(ScanCase):
+    def test_every_repeated_text_is_checked(self):
+        first = self.box.write_outside(NAME, "first.txt")
+        second = self.box.write_outside("fine", "second.txt")
+        self.assert_hits(["text:1: banned-name"], "--text", first, "--text", second)
+
+    def test_every_repeated_range_is_checked(self):
+        commit = self.short(self.box.commit("docs: " + NAME))
+        self.assert_hits(
+            [f"commit {commit} message:1: banned-name"],
+            *self.range(),
+            "--commits",
+            "HEAD..HEAD",
+        )
+
+    def test_branch_name_is_checked_and_not_printed(self):
+        self.box.git("checkout", "-q", "-b", "topic/" + NAME.lower())
+        self.assert_hits(["branch: banned-name"], "--branch")
+
+    def test_plain_branch_name_passes(self):
+        self.assert_clean("--branch")
+
     def test_three_modes_combine(self):
         self.box.write("stray.txt", "fine\n")
         self.box.base_commit, base = self.box.base_commit, self.box.base_commit
