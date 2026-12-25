@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "commands": {
+    "test": "python3 \"$SDLC_RUNNERS/unittest_junit.py\" -s tests -o \"$SDLC_OUT/junit.xml\"",
+    "junit": "junit.xml",
+    "minutes": 5
+  },
+  "test_paths": ["tests/**"],
+  "frozen_paths": [],
+  "verify": {
+    "program": ["python3", "report.py"],
+    "usage": "python3 report.py --name TEXT prints one line: Name: TEXT",
+    "examples": ["python3 report.py --name Red prints Name: Red"],
+    "minutes": 2,
+    "skip_paths": ["docs/**", "*.md"]
+  },
+  "risky_paths": ["src/auth/**", "db/migrations/**"],
+  "never_read": [".env*", "secrets/**"],
+  "allowed_tools": ["claude", "codex"],
+  "codex": {"model": "gpt-6.3-astra", "effort": "high", "minutes": 20}
+}
