@@ -83,7 +83,9 @@ def build(state, verify, review):
     lines += ["", "## Assumptions", ""]
     lines += ["- %s" % _cell(a) for a in data["assumptions"]] or ["- none"]
     lines += ["", "## Checks a person must do", ""]
-    lines += ["- %s: %s" % (r["id"], _cell(r["manual"] or r["why"])) for r in rows if r["manual"] or r["why"]] or ["- none"]
+    checks = ["- %s: %s" % (r["id"], _cell(r["manual"] or r["why"])) for r in rows if r["manual"] or r["why"]]
+    checks += ["- %s" % _cell(line) for line in gates.get("not_run", [])]
+    lines += checks or ["- none"]
     lines += ["", "## Skipped", "", "- Plan and plan audit: a Tier 1 bug has no plan document."]
     if verify["only_skipped_paths"]:
         lines.append("- Every changed path matches verify.skip_paths.")

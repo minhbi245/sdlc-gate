@@ -1,6 +1,7 @@
 import json
 
-from core import calls, comments, context, diffs, flow, guard, store
+from core import calls, context, diffs, flow, store
+from core.adapters import codex
 from core.result import Refused
 
 ROUNDS = context.REVIEW_ROUNDS
@@ -45,28 +46,10 @@ SCHEMA = {
 }
 
 
-def _binary_data(repo, merge_base, head, change):
-    path = change["path"]
-    if comments.kind_of(path, "") != "data":
-        return False
-    return b"\0" in (repo.blob(merge_base if change["status"] == "D" else head, path) or b"")
-
-
 def pack(repo, state, earlier, number):
     base, head = state["base"], state["head"]
     merge_base = repo.text("merge-base", base, head)
     never = context.settings(repo, state)["never_read"]
-    changes = [c for c in repo.changes(merge_base, head) if not guard.never_read(c["path"], never)]
-    binary = [c["path"] for c in changes if _binary_data(repo, merge_base, head, c)]
-    paths = [c["path"] for c in changes if c["path"] not in binary]
-    diff = ""
-    if paths:
-        diff = repo.bytes(
-            "--literal-pathspecs", "diff", *diffs.PLAIN, "-U3", merge_base, head, "--", *paths
-        ).decode("utf-8", "replace")
-    if len(diff) > 400_000:
-        raise Refused("The diff is too large to review in one call. A person takes over.")
-    notes = repo.blob(base, "REVIEW.md")
     trace = {"criteria_to_tests": state["built"]["map"], "red_test": state["red"]["tests"]}
     if earlier or number > 1:
         rule = (
@@ -75,7 +58,9 @@ def pack(repo, state, earlier, number):
         )
     else:
         rule = "This is round 1: `earlier` is empty and clause is null."
-    text = "\n".join(
+    text = codex.compose(
+        repo,
+        never,
         [
             "Review this change for defects. Report only defects you can tie to a place and an input.",
             "Also look for code or tests that write the test report themselves or that special-case the test input.",
@@ -94,17 +79,16 @@ def pack(repo, state, earlier, number):
             json.dumps(trace, ensure_ascii=False),
             "",
             "REVIEW RULES OF THE REPO:",
-            notes.decode("utf-8", "replace") if notes else "none",
+            codex.Notes(base),
             "",
             "EARLIER FINDINGS:",
             json.dumps(earlier, ensure_ascii=False),
             "",
             "DIFF:",
-            diff,
-        ]
-        + ["not reviewed, binary: %s" % path for path in binary]
+            codex.Diff(merge_base, head),
+        ],
     )
-    return text, binary
+    return text, text.binary
 
 
 def judge(value, earlier, number):
@@ -217,14 +201,6 @@ def run(repo):
         number = state["review_rounds"] + 1
         text, binary = pack(repo, state, earlier, number)
 
-    def count(current):
-        if current["review_rounds"] != number - 1:
-            raise Refused("The ticket moved while this step was being prepared. Run it again.")
-        current["review_rounds"] += 1
-
-    def uncount(current):
-        current["review_rounds"] -= 1
-
     def accept(current, value):
         findings, cleared = judge(value, earlier, number)
         record = {
@@ -239,6 +215,7 @@ def run(repo):
             "effort": cfg["effort"],
         }
         current.setdefault("reviews", []).append(record)
+        current["review_rounds"] = number
         return _apply(repo, ticket, record)
 
-    return calls.reviewer_call(repo, ticket, "review", text, SCHEMA, cfg, accept, built_from, count, uncount)
+    return calls.reviewer_call(repo, ticket, "review", text, SCHEMA, cfg, accept, built_from)

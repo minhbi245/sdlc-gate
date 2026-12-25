@@ -3,6 +3,7 @@ import re
 import shlex
 
 from core import calls, context, flow, store
+from core.adapters import codex
 from core.result import Refused
 
 NOT_TESTS = ("--help", "-h", "--version")
@@ -180,7 +181,7 @@ def run(repo):
             why = "The config names no program to run. Check by hand: "
             cases = [{"criterion": c["id"], "manual": why + c["text"]} for c in state["proposal"]["data"]["criteria"]]
             return _lock(repo, ticket, cfg, cases)
-        text = prompt(state, cfg)
+        text = codex.compose(repo, cfg["never_read"], [prompt(state, cfg)])
 
     def accept(_, value):
         return _lock(repo, ticket, cfg, validate(value, criteria, cfg["usage"]))

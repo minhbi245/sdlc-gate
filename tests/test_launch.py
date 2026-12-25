@@ -157,13 +157,13 @@ class Late(Launch):
     def test_a_late_answer_after_a_take_over_is_refused(self):
         body = self.overtaken("review", self.reply(CLEAN), self.reply(CLEAN))
         self.assertIn("came back after the ticket moved on", body["reason"])
-        self.assertEqual((self.phase(), self.world.state()["review_rounds"]), ("verify", 2))
+        self.assertEqual((self.phase(), self.world.state()["review_rounds"]), ("verify", 1))
 
     def test_a_late_failure_after_a_take_over_gives_no_round_back(self):
         body = self.overtaken("review", {"mode": "nothing"}, self.reply(CLEAN))
         self.assertEqual(body["code"], 2, body)
         state = self.world.state()
-        self.assertEqual((state["phase"], state["review_rounds"], state["failed_launches"]), ("verify", 2, 1))
+        self.assertEqual((state["phase"], state["review_rounds"], state["failed_launches"]), ("verify", 1, 1))
         self.assertNotIn("pending", state)
 
     def test_a_failure_of_the_pending_launch_still_gives_its_round_back(self):

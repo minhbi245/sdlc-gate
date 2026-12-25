@@ -3,10 +3,13 @@ import collections
 import json
 import os
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,44 +20,34 @@ from core.adapters import agentkit
 from core.gitio import LOCAL_VARS
 
 FAKE_CODEX = r'''
-import json, os, subprocess, sys, uuid
-plan = json.load(open(os.environ["FAKE_CODEX"]))
+import json, os, socket, sys
 args = sys.argv[1:]
-if args[:2] == ["login", "status"]:
-    sys.exit(plan.get("login", 0))
-prompt = sys.stdin.read()
-with open(os.environ["FAKE_CODEX"] + ".log", "a") as log:
-    log.write(json.dumps({"args": args, "prompt": prompt, "cwd_entries": os.listdir(".")}) + "\n")
-queue = plan["replies"]
-reply = queue.pop(0) if queue else {"mode": "nothing"}
-json.dump(plan, open(os.environ["FAKE_CODEX"], "w"))
-for command in reply.get("before", []):
-    subprocess.run(command, cwd=reply["cwd"], check=False, capture_output=True)
-mode = reply.get("mode", "ok")
-thread = str(uuid.uuid4())
-def emit(event):
-    print(json.dumps(event))
-if mode == "nothing":
-    sys.stderr.write(reply.get("stderr", "Not logged in. Run `codex login`\n"))
-    sys.exit(1)
-emit({"type": "thread.started", "thread_id": thread})
-emit({"type": "turn.started"})
-if mode == "quota":
-    emit({"type": "turn.failed", "error": {"message": "You've hit your usage limit. Upgrade or try again at 5:00 PM."}})
-    sys.exit(1)
-model = args[args.index("-m") + 1]
-effort = [a for a in args if a.startswith("model_reasoning_effort=")][0].split("=")[1].strip('"')
-home = os.path.join(os.environ["CODEX_HOME"], "sessions", "2026", "12", "26")
-os.makedirs(home, exist_ok=True)
-with open(os.path.join(home, "rollout-%s.jsonl" % thread), "w") as record:
-    record.write(json.dumps({"type": "turn_context", "payload": {"model": reply.get("model", model), "effort": reply.get("effort", effort)}}) + "\n")
-    for row in reply.get("record", []):
-        record.write(json.dumps(row) + "\n")
-if mode == "tool":
-    emit({"type": "item.completed", "item": {"type": "command_execution", "command": "ls"}})
-emit({"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(reply.get("answer", {}))}})
-emit({"type": "turn.completed"})
+call = args[:2] != ["login", "status"]
+asked = {"args": args, "prompt": sys.stdin.read() if call else "", "home": os.environ.get("CODEX_HOME"),
+         "cwd_entries": os.listdir(".") if call else []}
+with socket.create_connection(("127.0.0.1", PORT)) as link:
+    link.sendall(json.dumps(asked).encode())
+    link.shutdown(socket.SHUT_WR)
+    answer = json.loads(b"".join(iter(lambda: link.recv(65536), b"")))
+sys.stdout.write(answer["out"])
+sys.stderr.write(answer["err"])
+sys.exit(answer["code"])
 '''
+
+
+class CodexServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self, world):
+        self.world = world
+        super().__init__(("127.0.0.1", 0), CodexAnswer)
+        threading.Thread(target=self.serve_forever, args=(0.05,), daemon=True).start()
+
+
+class CodexAnswer(socketserver.StreamRequestHandler):
+    def handle(self):
+        out, err, code = self.server.world.answer_codex(json.loads(self.rfile.read()))
+        self.wfile.write(json.dumps({"out": out, "err": err, "code": code}).encode())
 
 FAKE_CLAUDE = r'''
 print("2.1.358 (Claude Code)")
@@ -125,7 +118,9 @@ class World:
             folder = self.home / ".claude" / "skills" / skill
             folder.mkdir(parents=True)
             (folder / "SKILL.md").write_text("---\nname: %s\nversion: 1.2.3\n---\n" % skill)
-        for name, body in (("codex", FAKE_CODEX), ("gh", FAKE_GH), ("claude", FAKE_CLAUDE)):
+        self.codex_server = CodexServer(self)
+        fake = FAKE_CODEX.replace("PORT", str(self.codex_server.server_address[1]))
+        for name, body in (("codex", fake), ("gh", FAKE_GH), ("claude", FAKE_CLAUDE)):
             path = self.bin / name
             path.write_text("#!%s\n%s" % (sys.executable, body))
             path.chmod(0o755)
@@ -137,7 +132,6 @@ class World:
             TMPDIR=str(self.base / "tmp"),
             CODEX_HOME=str(self.base / "codex-home"),
             PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
-            FAKE_CODEX=str(self.codex_plan),
             FAKE_GH=str(self.gh_plan),
             GIT_CONFIG_NOSYSTEM="1",
             GIT_AUTHOR_NAME="Test",
@@ -174,7 +168,45 @@ class World:
         self.transcript.write_text("")
 
     def close(self):
+        self.codex_server.shutdown()
+        self.codex_server.server_close()
         shutil.rmtree(str(self.base), ignore_errors=True)
+
+    def answer_codex(self, asked):
+        plan = json.loads(self.codex_plan.read_text())
+        args = asked["args"]
+        if args[:2] == ["login", "status"]:
+            return "", "", plan.get("login", 0)
+        with open(str(self.codex_plan) + ".log", "a") as log:
+            log.write(json.dumps({key: asked[key] for key in ("args", "prompt", "cwd_entries")}) + "\n")
+        queue = plan["replies"]
+        reply = queue.pop(0) if queue else {"mode": "nothing"}
+        self.codex_plan.write_text(json.dumps(plan))
+        for command in reply.get("before", []):
+            subprocess.run(command, cwd=reply["cwd"], env=self.env, check=False, capture_output=True)
+        mode = reply.get("mode", "ok")
+        thread = str(uuid.uuid4())
+        if mode == "nothing":
+            return "", reply.get("stderr", "Not logged in. Run `codex login`\n"), 1
+        events = [{"type": "thread.started", "thread_id": thread}, {"type": "turn.started"}]
+        lines = lambda: "".join(json.dumps(event) + "\n" for event in events)
+        if mode == "quota":
+            message = "You've hit your usage limit. Upgrade or try again at 5:00 PM."
+            events.append({"type": "turn.failed", "error": {"message": message}})
+            return lines(), "", 1
+        model = args[args.index("-m") + 1]
+        effort = [a for a in args if a.startswith("model_reasoning_effort=")][0].split("=")[1].strip('"')
+        folder = os.path.join(asked["home"], "sessions", "2026", "12", "26")
+        os.makedirs(folder, exist_ok=True)
+        context = {"model": reply.get("model", model), "effort": reply.get("effort", effort)}
+        with open(os.path.join(folder, "rollout-%s.jsonl" % thread), "w") as record:
+            for row in [{"type": "turn_context", "payload": context}] + reply.get("record", []):
+                record.write(json.dumps(row) + "\n")
+        if mode == "tool":
+            events.append({"type": "item.completed", "item": {"type": "command_execution", "command": "ls"}})
+        answered = {"type": "agent_message", "text": json.dumps(reply.get("answer", {}))}
+        events += [{"type": "item.completed", "item": answered}, {"type": "turn.completed"}]
+        return lines(), "", 0
 
     def git(self, cwd, *args):
         done = subprocess.run(["git", *args], cwd=str(cwd), env=self.env, capture_output=True)

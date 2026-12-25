@@ -28,7 +28,7 @@ def require():
         raise Unchecked("BLOCKED: this preview runs repo commands only on macOS with sandbox-exec.")
 
 
-def _quote(path):
+def quote(path):
     return '"%s"' % str(path).replace("\\", "\\\\").replace('"', '\\"')
 
 
@@ -80,8 +80,8 @@ def tool_roots(words, checkout):
 
 
 def profile(folders, files, writable, hidden, network):
-    reads = " ".join("(subpath %s)" % _quote(p) for p in list(SYSTEM_READS) + list(folders) + list(writable))
-    reads += "".join(" (literal %s)" % _quote(p) for p in list(files) + [MIME_TYPES])
+    reads = " ".join("(subpath %s)" % quote(p) for p in list(SYSTEM_READS) + list(folders) + list(writable))
+    reads += "".join(" (literal %s)" % quote(p) for p in list(files) + [MIME_TYPES])
     lines = [
         "(version 1)",
         "(deny default)",
@@ -95,16 +95,16 @@ def profile(folders, files, writable, hidden, network):
     ]
     home = os.path.realpath(os.path.expanduser("~"))
     for secret in [os.path.join(home, name) for name in PRIVATE] + list(hidden):
-        lines.append("(deny file-read-data file-write* (subpath %s))" % _quote(secret))
+        lines.append("(deny file-read-data file-write* (subpath %s))" % quote(secret))
     lines.append('(allow file-read* (literal "/") %s)' % reads)
     for prefix in LOCAL_PREFIXES:
         for name in ("var", "etc"):
-            lines.append("(deny file-read-data (subpath %s))" % _quote("%s/%s" % (prefix, name)))
-        lines.append("(allow file-read-data (subpath %s))" % _quote(prefix + "/etc/ca-certificates"))
+            lines.append("(deny file-read-data (subpath %s))" % quote("%s/%s" % (prefix, name)))
+        lines.append("(allow file-read-data (subpath %s))" % quote(prefix + "/etc/ca-certificates"))
         lines.append('(allow file-read-data (regex #"^%s/etc/openssl[^/]*/(cert\\.pem$|openssl\\.cnf$|certs/)"))' % prefix)
     for secret in hidden:
-        lines.append("(deny file-read-data (subpath %s))" % _quote(secret))
-    writes = " ".join("(subpath %s)" % _quote(p) for p in writable)
+        lines.append("(deny file-read-data (subpath %s))" % quote(secret))
+    writes = " ".join("(subpath %s)" % quote(p) for p in writable)
     lines.append('(allow file-write* %s (literal "/dev/null"))' % writes)
     lines.append("(deny appleevent-send)")
     lines.append("(deny mach-register)")
@@ -118,6 +118,10 @@ def profile(folders, files, writable, hidden, network):
         lines.append("(deny network*)")
     lines.append("(allow mach-lookup %s)" % " ".join('(global-name "%s")' % n for n in names))
     return "\n".join(lines) + "\n"
+
+
+def open_to_tests(entries, never_read):
+    return [e for e in entries if e[1] == "blob" and not guard.never_read(e[3], never_read)]
 
 
 class Outcome:
@@ -189,9 +193,7 @@ class Box:
         return folder
 
     def _write_files(self, commit, dest):
-        entries = [
-            e for e in self.repo.files(commit) if e[1] == "blob" and not guard.never_read(e[3], self.cfg["never_read"])
-        ]
+        entries = open_to_tests(self.repo.files(commit), self.cfg["never_read"])
         blobs = self.repo.blobs(sorted({e[2] for e in entries}))
         for mode, _, sha, path in entries:
             target = _clear_way(dest, path)

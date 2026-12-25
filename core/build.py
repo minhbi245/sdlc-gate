@@ -46,8 +46,8 @@ def _check_commits(repo, ticket, cfg, step, head):
         _stop(ticket, step, str(problem))
 
 
-def read_report(out, cfg):
-    path = out / cfg["junit"]
+def read_report(out, cfg, suffix=""):
+    path = out / (cfg["junit"] + suffix)
     real = os.path.realpath(str(path))
     if not real.startswith(os.path.realpath(str(out)) + os.sep) or os.path.islink(str(path)) or not os.path.isfile(real):
         return None
@@ -61,6 +61,8 @@ def run_suite(box, cfg, tree, label):
     if not done.started:
         raise Unchecked("BLOCKED: the test command could not start in the sandbox.")
     report = read_report(out, cfg)
+    left = read_report(out, cfg, ".not-run") or b""
+    guard.require_no_secret(left, "the list of tests %s that were not run" % label)
     text = done.out + b"\n" + done.err
     guard.require_no_secret(text, "the output of the tests %s" % label)
     if report is not None:
@@ -70,7 +72,8 @@ def run_suite(box, cfg, tree, label):
     if report is None:
         reason = "The tests %s wrote no report at SDLC_OUT/%s (exit %s)." % (label, cfg["junit"], done.code)
         raise Unchecked(box.explain(reason, done))
-    return done.code, junit.parse(report, str(tree)), sandbox.tail(done.out, done.err)
+    cases = junit.parse(report, str(tree))
+    return done.code, cases, sandbox.tail(done.out, done.err), left.decode("utf-8", "replace").splitlines()
 
 
 def red(repo, path):
@@ -118,7 +121,7 @@ def _red(repo, ticket, cfg, head, path):
         )
     with sandbox.Box(repo, cfg, logs=ticket.dir / "logs") as box:
         tree = box.tree(state["base"], head, only=[name])
-        _, cases, output = run_suite(box, cfg, tree, "on the old code")
+        _, cases, output, _ = run_suite(box, cfg, tree, "on the old code")
     if not cases:
         raise Refused("No test ran on the old code, so the red test did not run. Last lines:\n" + output)
     for wanted in names:
@@ -310,11 +313,11 @@ def gates(repo):
             _rework(repo, ticket, "gates", "The red test file %s is not the one that failed." % red_file)
         with sandbox.Box(repo, cfg, logs=ticket.dir / "logs") as box:
             try:
-                _, old_cases, _ = run_suite(box, cfg, box.tree(base, base), "at the base")
+                _, old_cases, _, _ = run_suite(box, cfg, box.tree(base, base), "at the base")
             except Refused as problem:
                 _stop(ticket, "gates", problem.reason.rstrip("."))
             try:
-                code, new_cases, output = run_suite(box, cfg, box.tree(base, head), "at the head")
+                code, new_cases, output, not_run = run_suite(box, cfg, box.tree(base, head), "at the head")
             except Refused as problem:
                 _rework(repo, ticket, "gates", problem.reason + " Remove it from what the tests print.")
         counts = _compare_suites(repo, ticket, old_cases, new_cases, code, output)
@@ -331,6 +334,7 @@ def gates(repo):
             "diff": diffs.diff_digest(repo, base, head),
             "tests": counts,
             "base_tests": len(old_cases),
+            "not_run": not_run,
             "comments": "no new comments",
             "secrets": "no secret-like string in any commit",
         }
@@ -338,4 +342,6 @@ def gates(repo):
         ticket.save()
         ticket.audit("gates", "passed at %s: %s" % (head[:10], counts))
         say = "Checks passed: %d tests pass at %s, no new comment, no secret-like string." % (counts["passed"], head[:10])
+        if not_run:
+            say += "\nA person must check these test files:\n" + "\n".join("- %s" % line for line in not_run)
         return flow.answer(repo, ticket, "gates", say=say)

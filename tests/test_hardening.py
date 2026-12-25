@@ -512,15 +512,7 @@ class Searches(WorldTest):
         self.world.write("node_modules/pkg/deep/.npmrc", "x\n")
         for text in ("rg X", "grep -r x deploy", "grep X report.js", "grep -rn X . --exclude-dir=node_modules"):
             self.assertIsNone(self.command(text), text)
-        self.assertIn("--exclude='.npmrc'", self.command("grep -rn X ."))
         self.assertIsNone(self.denied("Grep", pattern="x", path="deploy"))
-
-    def test_a_recursive_search_over_a_secret_file_is_refused_with_the_way_out(self):
-        self.world.write("deploy/server.pem", "not a real key\n")
-        for text in ("grep -rn X .", "grep -r x deploy", "grep -nR x deploy/", "cd deploy && grep -r x"):
-            self.assertIn("--exclude='server.pem'", self.command(text) or "", text)
-        self.assertIn("-g '!server.pem'", self.command("rg --no-ignore X") or "")
-        self.assertIn("!server.pem", self.denied("Grep", pattern="x", path="deploy") or "")
 
     def test_the_exclude_option_opens_the_search(self):
         self.world.write("deploy/server.pem", "not a real key\n")
@@ -528,11 +520,6 @@ class Searches(WorldTest):
                      "grep -rn --include='*.js' X ."):
             self.assertIsNone(self.command(text), text)
         self.assertIsNone(self.denied("Grep", pattern="x", glob="*.js"))
-
-    def test_an_ignored_secret_file_directly_in_the_target_is_still_in_reach(self):
-        self.world.write(".git/info/exclude", ".env\n")
-        self.world.write(".env", "A=1\n")
-        self.assertIsNotNone(self.command("grep -rn X ."))
 
     def test_more_ways_to_write_a_push_are_refused(self):
         for text in ("if git push; then echo; fi", "timeout 30s git push", 'out="$(git push)"', "while ! git push; do x; done",

@@ -2,7 +2,7 @@ import os
 import time
 import uuid
 
-from core import guard
+from core import context, guard
 from core.adapters import codex
 from core.result import Refused, Unchecked
 
@@ -13,7 +13,7 @@ def seen(state):
     return state["phase"], state["head"], state["generation"]
 
 
-def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, count=None, uncount=None):
+def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from):
     guard.require_no_secret(prompt, "the text for Codex")
     with ticket.change():
         state = ticket.state
@@ -23,7 +23,9 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
         if lost:
             ticket.audit(step, "took over the lost launch %s" % lost["id"])
         if state["failed_launches"] >= LAUNCH_LIMIT:
-            raise Refused("Codex failed %d times on this ticket, which is the limit. A person takes over." % LAUNCH_LIMIT)
+            reason = "Codex failed %d times on this ticket, which is the limit. A person takes over." % LAUNCH_LIMIT
+            context.stop_ticket(ticket, step, reason)
+            raise Refused(reason)
         attempt = {
             "id": uuid.uuid4().hex,
             "step": step,
@@ -35,17 +37,16 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
             "minutes": cfg["codex_minutes"],
         }
         state["pending"] = attempt
-        if count:
-            count(state)
+        state["failed_launches"] += 1
         ticket.save()
         ticket.audit(step, "launch " + attempt["id"])
     try:
         value = codex.Codex().run(prompt, schema, cfg["model"], cfg["effort"], cfg["codex_minutes"])
     except codex.CodexFailed as failed:
-        _failed(ticket, attempt, step, uncount if failed.nothing_returned else None)
+        _failed(ticket, attempt, step)
         raise Unchecked(failed.reason)
     except Refused:
-        _failed(ticket, attempt, step, None)
+        _failed(ticket, attempt, step)
         raise
     with ticket.lock(wait=True):
         state = ticket.state
@@ -59,6 +60,7 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
             ticket.audit(step, "late result of %s refused" % attempt["id"])
             raise Refused("This Codex result came back after the ticket moved on, so it is refused.")
         state.pop("pending")
+        state["failed_launches"] -= 1
         try:
             return accept(state, value)
         except Refused:
@@ -70,14 +72,9 @@ def reviewer_call(repo, ticket, step, prompt, schema, cfg, accept, built_from, c
             raise
 
 
-def _failed(ticket, attempt, step, uncount):
+def _failed(ticket, attempt, step):
     with ticket.lock(wait=True):
-        state = ticket.state
-        pending = state.get("pending") == attempt
-        if pending:
-            state.pop("pending")
-        state["failed_launches"] += 1
-        if uncount and pending:
-            uncount(state)
-        ticket.save()
+        if ticket.state.get("pending") == attempt:
+            ticket.state.pop("pending")
+            ticket.save()
         ticket.audit(step, "launch %s failed" % attempt["id"])

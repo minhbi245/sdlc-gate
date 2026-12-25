@@ -12,6 +12,11 @@ from core.gitio import Repo
 from core.result import LIMIT_APPS, LIMIT_FEATURES, STEP_NAMES, Stop
 
 CLAUDE_MINIMUM = (2, 1, 295)
+PROTECTS = (
+    "Protected: files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and "
+    "closed to your tests and your program. Not protected: a broad search by Claude can read a secret file inside the "
+    "repo, even one in .gitignore."
+)
 TINY = {"type": "object", "additionalProperties": False, "required": ["answer"], "properties": {"answer": {"type": "string"}}}
 
 
@@ -73,6 +78,20 @@ def _sandbox():
     if inside == 0 and outside not in (0, None):
         return _line("sandbox-exec", "ok", "a command runs and the home folder is closed to it")
     return _line("sandbox-exec", "missing", "the smoke test did not behave as expected", fix)
+
+
+def _isolation(cwd):
+    fix = "This preview needs macOS with sandbox-exec."
+    try:
+        closed = codex.marker_stays_closed(Repo(cwd))
+    except Stop as stop:
+        return _line("Codex isolation", "unknown", stop.reason, fix)
+    except codex.CodexFailed as failed:
+        return _line("Codex isolation", "missing", failed.reason, fix)
+    except (OSError, subprocess.TimeoutExpired):
+        return _line("Codex isolation", "unknown", "the smoke test could not be run", fix)
+    note = "a program runs and the repo is closed to it" if closed else "the smoke test did not behave as expected"
+    return _line("Codex isolation", "ok" if closed else "missing", note, fix)
 
 
 def _other_commands(root):
@@ -152,7 +171,8 @@ def _live(cwd):
         branch, sha = repo.remote_default()
         repo.fetch(branch, sha)
         cfg, _ = config.load(repo, sha)
-        reviewer.run('Answer with the word "ready".', TINY, cfg["model"], cfg["effort"], 5)
+        text = codex.compose(repo, cfg["never_read"], ['Answer with the word "ready".'])
+        reviewer.run(text, TINY, cfg["model"], cfg["effort"], 5)
     except Stop as stop:
         return _line("live Codex call", "unknown", stop.reason, "Fix the config on the base first.")
     except codex.CodexFailed as failed:
@@ -163,7 +183,7 @@ def _live(cwd):
 def run(cwd, live=False, accept=False):
     code, top = _output(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"])
     root = top if code == 0 and top else str(cwd)
-    lines = _tools() + [_skills(root), _sandbox(), _other_commands(root)] + _environment() + _repository(cwd)
+    lines = _tools() + [_skills(root), _sandbox(), _isolation(root), _other_commands(root)] + _environment() + _repository(cwd)
     if live:
         lines.append(_live(cwd))
     path = intake.choice_path()
@@ -172,7 +192,8 @@ def run(cwd, live=False, accept=False):
         choice["disabled"] = intake.saved_choice().get("disabled") or []
         store.write_atomic(path, json.dumps(choice, indent=1))
     saved = "saved in %s" % path if path.exists() else "not saved. After the person agrees: sdlc-gate doctor --accept"
-    say = ["%s: %s - %s%s" % (l["check"], l["state"], l["note"], " Fix: " + l["fix"] if l["fix"] else "") for l in lines]
+    say = [PROTECTS]
+    say += ["%s: %s - %s%s" % (l["check"], l["state"], l["note"], " Fix: " + l["fix"] if l["fix"] else "") for l in lines]
     say.append("Adapters: work=%s, reviewer=%s, %s." % (choice["work"], choice["reviewer"], saved))
     say += [LIMIT_APPS, LIMIT_FEATURES]
     return {

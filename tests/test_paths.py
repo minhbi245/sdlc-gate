@@ -38,11 +38,11 @@ TABLE = (
     ("private/**", ["private/a.txt", "private/x/b.txt"], ["x/private/a.txt", "private2/a.txt", "myprivate/a.txt"]),
     ("private/**", [], ["private"]),
     ("private/*", ["private/a.txt", "private/x/b.txt"], ["x/private/a.txt", "private2/a.txt"]),
-    ("**/private", ["private/a.txt", "x/private/b.txt"], ["private2/a.txt", "myprivate/a.txt"]),
-    ("**/private", ["private"], ["private2"]),
+    ("./private/*", ["private/a.txt", "private/x/b.txt"], ["x/private/a.txt", "private2/a.txt"]),
+    ("./db/migrations/**",) + FROM_ROOT,
+    ("db/migrations/*",) + FROM_ROOT,
+    ("src/key*/*.pub", ["src/keys/a.pub", "src/key/b.pub/c.txt"], ["src/a/key/a.pub", "src/keys/x/a.pub", "src/xkeys/a.pub"]),
     ("pri*te", ["private/a.txt", "x/prite/b.txt"], ["pri/te", "private2/a.txt", "myprivate/a.txt"]),
-    ("src/*/keys", ["src/a/keys/k.txt", "src/b/keys"], ["src/keys/k.txt", "src/a/b/keys/k.txt", "src/a/keys2/k.txt"]),
-    ("src/**/keys", ["src/keys/k.txt", "src/a/b/keys/k.txt"], ["src/a/keys2/k.txt", "x/src/a/keys/k.txt"]),
     ("my notes", ["my notes/a.txt", "x/my notes"], ["my notes2/a.txt", "mynotes/a.txt"]),
     ("my notes/a b.txt", ["my notes/a b.txt"], ["my notes/ab.txt", "x/my notes/a b.txt", "my notes/a b.txt2"]),
     ("*.pem", ["a.pem", "x/b.pem", "c.pem/inner.txt"], ["a.pem2", "apem", "x.pemx/inner.txt"]),
@@ -60,7 +60,7 @@ REFUSED_LINES = (
     "./", "**/", "./.", "**/**",
 )
 
-BUILT_IN_AND_EXAMPLE_FORMS = (".env*", "secrets/**", "**/secrets/**", "src/auth/**", "db/migrations/**", "./a/**")
+BUILT_IN_AND_EXAMPLE_FORMS = (".env*", "secrets/**", "src/auth/**", "db/migrations/**", "./a/**")
 
 
 def base_config():
@@ -235,9 +235,6 @@ class Effects(unittest.TestCase):
                     ("Bash", {"command": "head -n1 ./" + shlex.quote(path)}),
                 ):
                     self.assertEqual(refused(tool, **given) is not None, wanted, (row.line, path, tool, given))
-            if row.inside:
-                self.assertIsNotNone(refused("Bash", command="grep -rn MARK ."), row.line)
-                self.assertIsNotNone(refused("Grep", pattern="MARK"), row.line)
 
 
 class Commands(WorldTest):

@@ -106,7 +106,10 @@ def main():
     suite = unittest.defaultTestLoader.discover(start, pattern=options.pattern, top_level_dir=top)
     result = unittest.TextTestRunner(resultclass=Recorder, verbosity=1).run(suite)
     write(result, options.output)
-    for line in unpackaged(start, options.pattern):
+    left = list(unpackaged(start, options.pattern))
+    with open(options.output + ".not-run", "w", encoding="utf-8", errors="backslashreplace") as handle:
+        handle.write("".join(line + "\n" for line in left))
+    for line in left:
         print(line, file=sys.stderr)
     return 0 if result.wasSuccessful() and result.testsRun else 1
 

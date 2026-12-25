@@ -24,10 +24,9 @@ NEVER_READ = (
     ".pypirc",
     ".netrc",
     "credentials.json",
-    "**/.aws/**",
-    "**/.ssh/**",
-    "**/secrets/**",
 )
+SECRET_FOLDERS = (".aws", ".ssh", "secrets")
+NEVER_READ += SECRET_FOLDERS
 
 FROZEN = (
     "package.json",
@@ -94,10 +93,10 @@ FROZEN = (
     "Dockerfile",
     ".gitattributes",
     ".gitmodules",
-    "**/.github/**",
+    ".github",
     ".gitlab-ci.yml",
-    "**/.circleci/**",
-    "**/node_modules/**",
+    ".circleci",
+    "node_modules",
 )
 
 SCANNER = Path(__file__).resolve().parent.parent / "tools" / "scan.py"
@@ -213,43 +212,45 @@ def _refusal(line):
     return None
 
 
+def _check_names(names, rooted):
+    if not names:
+        raise BadLine("name a file or a folder; a line cannot cover the whole repo")
+    if any("**" in name and name != "**" for name in names):
+        raise BadLine("write one * inside a name")
+    if not any(name in ("*", "**") for name in names):
+        return
+    if names[0] == "**" and not rooted:
+        if len(names) == 2 and names[1] not in ("*", "**"):
+            raise BadLine("write %s, which already means any depth" % names[1])
+        raise BadLine("write the path from the root of the repo, one line for each place")
+    raise BadLine("write %s for any depth, or one line for each path from the root" % names[-1])
+
+
 @functools.lru_cache(maxsize=None)
 def meaning(line):
     refusal = _refusal(line)
     if refusal:
         raise BadLine(refusal)
-    body, rooted, deep = line, False, False
-    if body.startswith("./"):
-        body, rooted = body[2:], True
-    elif body.startswith("**/"):
-        body, deep = body[3:], True
+    rooted = line.startswith("./")
+    body = line[2:] if rooted else line
     folder_only = body.endswith("/")
-    if folder_only:
-        body = body[:-1]
-    parts = body.split("/")
-    below = len(parts) > 1 and parts[-1] in ("*", "**")
-    if below and folder_only:
-        raise BadLine("end the line at /** or /*")
-    if len(parts) > 1 and not deep:
-        rooted = True
-    if below:
-        parts = parts[:-1]
+    parts = (body[:-1] if folder_only else body).split("/")
     if any(part in (".", "..") for part in parts):
         raise BadLine("write the path from the root of the repo, without . or ..")
     if "" in parts:
         raise BadLine("name a file or a folder, with one / between folders")
-    if all(part == "**" for part in parts):
-        raise BadLine("name a file or a folder")
-    if any("**" in part and part != "**" for part in parts):
-        raise BadLine("write ** as a whole folder, as in src/**/keys")
-    out = "" if rooted else "(?:.*/)?"
-    for at, part in enumerate(parts):
-        last = at == len(parts) - 1
-        if part == "**":
-            out += ".*" if last else "(?:[^/]+/)*"
-        else:
-            out += re.escape(_fold(part)).replace(r"\*", "[^/]*") + ("" if last else "/")
-    return out + ("/.*" if below or folder_only else "(?:/.*)?")
+    names = list(parts)
+    while names and names[-1] in ("*", "**"):
+        names.pop()
+    _check_names(names, rooted)
+    stars = len(parts) - len(names)
+    if stars and folder_only:
+        raise BadLine("end the line at /** or /*")
+    if stars > 1:
+        raise BadLine("write %s/** for everything in that folder" % "/".join(names))
+    out = "" if rooted or len(parts) > 1 else "(?:.*/)?"
+    out += "/".join(re.escape(_fold(name)).replace(r"\*", "[^/]*") for name in names)
+    return out + ("/.*" if stars or folder_only else "(?:/.*)?")
 
 
 @functools.lru_cache(maxsize=None)
