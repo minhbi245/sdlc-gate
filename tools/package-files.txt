@@ -35,8 +35,14 @@ core/runners/unittest_junit.py
 core/sandbox.py
 core/store.py
 core/verify.py
+docs/guide.md
 examples/config.node.json
 examples/config.python.json
+examples/first-run/.sdlc/config.json
+examples/first-run/README.md
+examples/first-run/report.js
+examples/first-run/src/greet.js
+examples/first-run/test/greet.test.js
 harness/__init__.py
 harness/claude/__init__.py
 harness/claude/agents/builder.md
@@ -58,6 +64,7 @@ tests/test_door.py
 tests/test_e2e.py
 tests/test_findings.py
 tests/test_gates.py
+tests/test_guide.py
 tests/test_hardening.py
 tests/test_hooks.py
 tests/test_intake.py

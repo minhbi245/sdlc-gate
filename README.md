@@ -1,39 +1,22 @@
 # sdlc-gate
 
-Takes a GitHub issue to a tested, reviewed pull request, then stops. It starts as a Claude Code plugin, and other coding tools follow. A person approves and merges.
+A Claude Code plugin for macOS that takes one small bug, given as a sentence or a GitHub issue number, to a reviewed local branch and the text for its pull request. A script decides every step from evidence: you accept a proposal with `/ok`, a new test must fail before the fix, and Codex reviews the diff before your program is run. It never pushes, opens a pull request or merges.
 
-> Status: in design. There is no code to install yet.
+Two limits:
 
-## Idea
+- It does not check apps yet. Only command-line programs can be verified.
+- Features stop after the proposal.
 
-A script holds the state and decides the next step. The model can only ask to move on. When evidence is missing, the script refuses.
+**These layers prevent accidents and are not a lock.** Files in `never_read`, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program. Claude's own reading is held back by Read rules in `.claude/settings.json`, which the setup adds after your yes. A search over the whole repo or a script can still read such a file, so keep real secrets outside the repo folder. For push, the lock is GitHub branch protection.
 
-- Evidence is tied to one commit. A new commit makes it invalid.
-- Every acceptance criterion in the issue points to a test, or to a written reason for leaving it out.
-- What the issue does not say is written down as an assumption before anyone approves the plan.
-- A person approves risky work. An unattended session does not count as a person.
-- Branch protection and CI are the final check. Local hooks only help.
+## Install
 
-## Planned layout
+```sh
+claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#v0.1.0-preview.1
+claude plugin install sdlc@sdlc-gate
+```
 
-| Folder | Content |
-|---|---|
-| `core/` | State, gates and evidence checks, with no tie to one coding tool |
-| `harness/<tool>/` | A thin layer for each coding tool |
-| `tests/` | Tests, including attempts to get around each gate |
-| `docs/` | Setup, configuration and known limits |
-
-## Planned tools
-
-Claude Code comes first. Codex, OpenCode, Pi, OMP and Grok are planned. A tool is listed as supported only after the attempts to get around each gate have been run on it.
-
-## Planned releases
-
-A preview is built each night when `main` has changed. A stable release is made from a preview that has been tried.
-
-## Not included
-
-Merging, deploying, and running several issues at once.
+The [guide](docs/guide.md) says what you need, how to set up a repo and how to try it on a sample.
 
 ## Credits
 
