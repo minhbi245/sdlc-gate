@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.support import ROOT, SENTENCE, WorldTest, intake_data, load_tests
+from tests.test_e2e import Flow
 
 CAPTURED_SUBMIT = {
     "prompt_id": "d139a93b-d893-4dc2-b940-157ce010743a",
@@ -23,6 +24,19 @@ CAPTURED_EXPANSION = {
     "command_args": "",
     "command_source": "plugin",
     "prompt": "/sdlc:ok",
+}
+CAPTURED_SUBAGENT_STOP = {
+    "prompt_id": "d139a93b-d893-4dc2-b940-157ce010743a",
+    "permission_mode": "auto",
+    "hook_event_name": "SubagentStop",
+    "stop_hook_active": False,
+    "last_assistant_message": "done",
+    "model": "claude-sonnet-5-6",
+    "effort": {"level": "medium"},
+    "context_window": {"context_window_size": 200000},
+    "scratchpad_dir": "/nowhere/scratch",
+    "background_tasks": [],
+    "session_crons": [],
 }
 
 
@@ -88,6 +102,42 @@ class CapturedShapes(WorldTest):
         self.passes("back", "intake")
         say = self.passes("intake", "--file", self.world.file("i.json", intake_data()))["say"]
         self.assertIn("This stops here: it is a feature", say)
+
+
+class CapturedStops(Flow):
+    stage = "tested"
+
+    def subagent_stops(self, number, agent_type, written):
+        agent = "a%016d" % number
+        path = self.world.transcript.with_suffix("") / "subagents" / ("agent-%s.jsonl" % agent)
+        if written:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            answer = {"type": "assistant", "message": {"model": "claude-sonnet-5-6", "content": []}}
+            path.write_text(json.dumps(answer) + "\n")
+        event = dict(CAPTURED_SUBAGENT_STOP, agent_id=agent, agent_type=agent_type, agent_transcript_path=str(path))
+        self.world.hook(event)
+        return path
+
+    def built_is_refused(self):
+        return self.refused("built", "--file", self.world.file("built.json", self.built_input))["reason"]
+
+    def test_a_background_agent_with_no_type_and_no_transcript_does_not_stop_built(self):
+        self.write_fix()
+        self.subagent_stops(1, "", written=False)
+        self.subagent_stops(2, "sdlc:builder", written=True)
+        self.subagent_stops(3, "", written=False)
+        self.built()
+        self.assertEqual(self.world.state()["built"]["models"], ["claude-sonnet-5-6"])
+
+    def test_a_builder_with_no_transcript_at_the_event_stops_built(self):
+        self.write_fix()
+        self.subagent_stops(1, "sdlc:builder", written=False)
+        self.assertIn("missing", self.built_is_refused())
+
+    def test_a_builder_transcript_deleted_after_the_event_stops_built(self):
+        self.write_fix()
+        self.subagent_stops(1, "sdlc:builder", written=True).unlink()
+        self.assertIn("missing", self.built_is_refused())
 
 
 class Manifests(unittest.TestCase):

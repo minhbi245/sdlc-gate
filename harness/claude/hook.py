@@ -81,10 +81,9 @@ def record(event, repo):
 
     for ticket in store.open_tickets(repo, repo.branch()):
         ticket.record_session(event.get("session_id"), event.get("transcript_path"), "claude")
-        if event.get("agent_transcript_path"):
-            ticket.record_session(
-                "%s#%s" % (event.get("session_id"), event.get("agent_id")), event["agent_transcript_path"], "claude"
-            )
+        written = event.get("agent_transcript_path")
+        if written and (event.get("agent_type") != "" or os.path.isfile(written)):
+            ticket.record_session("%s#%s" % (event.get("session_id"), event.get("agent_id")), written, "claude")
 
 
 def main():

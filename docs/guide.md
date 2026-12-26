@@ -269,6 +269,7 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - Checking web, mobile and desktop apps.
 - Push, pull request and CI. A person does these.
 - macOS only. Claude Code only. Codex is the only reviewer, and AgentKit the only set of work skills.
+- In a session that runs as a named agent (`--agent` or the `agent` setting), `built` can still refuse because a transcript of one of Claude Code's own background agents is missing. A ticket that already holds such a record, also one from an earlier preview, stays refused: start a new one with a new sentence, in a session without a named agent.
 - A source file that your test command names, such as `node --check report.js`, is frozen: a bug in that file stops for a person.
 - `pretest` and `posttest` scripts in `package.json` are not followed, so the files they name are not frozen.
 - A Codex sign-in that is kept in the keychain, and Codex installed with npm or Homebrew, are not tested.

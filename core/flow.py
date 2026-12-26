@@ -48,7 +48,8 @@ def instructions(repo, ticket):
             "Expected results are locked. Next: one failing test.",
             "Start the sdlc:builder subagent. It adds exactly one new test file under the test paths, commits it "
             'alone, writes {"file":"","tests":[{"name":"","criteria":["AC-1"]}]} to %s/red.json and runs '
-            "sdlc-gate red --file '%s/red.json'. No code change before red passes. %s"
+            "sdlc-gate red --file '%s/red.json'. Only criteria that fail on the old code go in red.json. "
+            "No code change before red passes. %s"
             % (box, box, agentkit.work().instruction("red")),
         )
     if phase == "build":
