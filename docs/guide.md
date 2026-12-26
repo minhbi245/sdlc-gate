@@ -20,11 +20,11 @@ Two limits in short: **it does not check apps yet**, and **features stop after t
 |---|---|---|
 | macOS | `sw_vers -productName` | `macOS` |
 | Claude Code 2.1.295 or later, signed in | `claude --version` | `2.1.295` or a higher number |
-| git | `git --version` | A version number |
+| git, with your name and email set. Your repo needs a remote named `origin` that you can reach | `git --version` | A version number |
 | Python 3.9 or later | `python3 --version` | `Python 3.9` or higher |
 | Codex, signed in with your own account | `codex login status` | `Logged in ...` |
 | GitHub CLI, signed in. Needed for issue numbers and for the push command at the end, not for the sample in step 5 | `gh auth status` | `Logged in to github.com` |
-| The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit, a separate product that this plugin does not install (https://docs.agentkit.best). Without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list |
+| The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit, a separate product that this plugin does not install (https://docs.agentkit.best). Without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list. If they are installed elsewhere, the line `AgentKit skills` of `/sdlc:doctor` tells |
 | Node 22 or later, only for the sample in step 5 | `node --version` | `v22` or higher |
 
 ## 2. Install
@@ -65,7 +65,7 @@ If you remove the line for `secrets/**` from `never_read`, or keep real secrets 
 
 Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
 
-After both answers, **commit and push** `.claude/settings.json` to the default branch (`git add -f .claude/settings.json` if git ignores that folder), then start Claude Code again. A ticket starts from the pushed default branch, so without the push the rules are missing while it runs, and your team does not get them. A ticket does not start while the file is not committed.
+After both answers, **commit and push** `.claude/settings.json` to the default branch (`git add -f .claude/settings.json` if git ignores that folder), then start Claude Code again. A ticket starts from the pushed default branch, so without the push the rules are missing while it runs, and your team does not get them. A ticket does not start while git shows the file as changed or new. If git ignores the `.claude` folder, nothing warns you: check with `git ls-files .claude/settings.json` that the file is committed.
 
 ## 4. Set up a repo
 
@@ -102,13 +102,13 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `commands.setup` | Optional. Installs packages, for example `npm ci --ignore-scripts`. It is the only command with network access, and it runs on the default branch, before any new code |
 | `commands.test` | Runs the whole suite and writes a JUnit report into the folder `$SDLC_OUT` |
 | `commands.junit` | Name of that report inside `$SDLC_OUT` |
-| `test_paths` | Where new test files may go. Existing tests cannot be changed |
-| `frozen_paths` | More files a ticket may not touch. Package files, lock files and test configs are always frozen |
+| `test_paths` | Where new test files may go. Existing files under these paths cannot be changed. Tests elsewhere are not protected: add their folders here or to `frozen_paths` |
+| `frozen_paths` | More files a ticket may not touch. The common package files, lock files and test configs are always frozen; the names are in the list `FROZEN` in [core/guard.py](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.1/core/guard.py) |
 | `verify.program` | How to run your program. Leave it out for an app: verify is then BLOCKED and you get a draft |
 | `verify.usage`, `verify.examples` | Tell Codex the options and the exact output, so it can write the expected lines |
 | `verify.skip_paths` | If a ticket changes only these files, a verify without a failure or an open point says SKIPPED in place of PASS |
 | `risky_paths` | A change here stops the ticket for a person |
-| `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for their names and for what Claude itself reads |
+| `never_read` | The content of these files is never sent to Codex. The fields `verify.usage` and `verify.examples` of this config are always sent. The files are also closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for their names and for what Claude itself reads |
 | `allowed_tools` | The tools that may work on this repo. This preview needs both `claude` and `codex`. If one is missing, a ticket does not start |
 | `codex` | Model and effort for the review. Use a model your account has |
 
@@ -148,7 +148,7 @@ git push -u origin main
 node report.js --name "Ann Lee"
 ```
 
-The program prints `Name: Ann`. The bug: the second word is lost. Now start Claude Code in the same folder. Run `/sdlc:doctor` first if you have not done step 3 here:
+The program prints `Name: Ann`. The bug: the second word is lost. Now start Claude Code in the same folder. If you have not done step 3 here, run `/sdlc:doctor` first and finish that step, with the commit, the push and the restart:
 
 ```sh
 claude
@@ -170,11 +170,11 @@ git log --oneline main..HEAD
 node report.js --name "Ann Lee"
 ```
 
-You see two commits, first the test and then the fix, and the program prints `Name: Ann Lee`. The sample has no GitHub remote, so the last message says that branch protection could not be read and gives no push command. That is expected.
+You see two commits, the fix on top and the test below it, and the program prints `Name: Ann Lee`. The sample has no GitHub remote, so the last message says that branch protection could not be read and gives no push command. That is expected.
 
 In a repo on GitHub with complete branch protection, the last message ends with two commands, `git push` and `gh pr create`. **Run both in a terminal, not through Claude.** The plugin refuses the second one inside Claude Code, because the PR text lies in the state folder that the plugin guards.
 
-Expect a few minutes, most of it Claude writing the test and the fix. Codex is called twice.
+Expect a few minutes, most of it Claude writing the test and the fix. Codex is called twice. If a step has to be repeated, there are more commits and calls.
 
 ## 6. Commands
 
@@ -186,7 +186,7 @@ Expect a few minutes, most of it Claude writing the test and the fix. Codex is c
 | See where it is | `/sdlc:status` |
 | Go on after a break | Open Claude Code on the ticket branch and type `/sdlc` with the same sentence or number |
 | Go back to the proposal | Write "go back to the proposal". Claude runs `sdlc-gate back intake` |
-| Go back to the code | Write "go back to the code". Claude runs `sdlc-gate back build` |
+| Go back to the code | Write "go back to the code". Claude runs `sdlc-gate back build`. This works only after the failing test exists, and not on a stopped ticket |
 | Make it a higher tier | Write "make this Tier 2". This preview then stops. A tier never goes down |
 | Check the setup | `/sdlc:doctor`, or `/sdlc:doctor --live` to include one tiny Codex call |
 
@@ -203,13 +203,13 @@ Going back never erases a failed run or a used review round.
 | Codex is not signed in | `codex login`, then ask Claude to run the step again. If it says so again, Codex keeps your sign-in in the keychain: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login` once more |
 | Codex runs only inside the macOS sandbox | The sandbox does not work here, so Codex was not started. `/sdlc:doctor` shows it in the line `Codex isolation`. There is no way to go on without it |
 | Codex could not start in its sandbox | This kind of Codex install is not supported by the preview, for example one behind a version manager. Use the standalone install |
-| Codex is out of quota | Wait until the time it names, then ask Claude to run the step again. No review round is used up, also when a Codex call is cut off. After six failed or cut off calls on one ticket, it stops and a person takes over |
+| Codex is out of quota | Wait until the time it names, if it names one, then ask Claude to run the step again. No review round is used up, also when a Codex call is cut off. After six failed or cut off calls on one ticket, the next try stops it and a person takes over |
 | The test must fail on a comparison | Claude writes a better test. If it repeats, describe the wrong output more exactly |
 | verify FAIL | The ticket goes back to the code once. After two failures, or two review rounds, it stops for you. Read `verify/` in the state folder |
 | verify BLOCKED | Something could not be checked. The PR text is a draft: it starts with the criteria that were not verified, and "Checks a person must do" says what to try by hand |
 | It touches a risky, frozen or existing test file | A person takes over. This preview does not do it |
 | A Codex launch is still running | Wait until it ends, or until the time the message names. Then ask Claude to go on |
-| A person must check these test files | They sit in a folder without `__init__.py`, so they were not run. Add that file, or run them by hand |
+| A person must check these test files | The ticket goes on, but these files were not run, because their folder or a folder above it has no `__init__.py`. Add that file, or run them by hand |
 | The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
 | Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
 
@@ -220,11 +220,11 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 ## 8. What it reads and what it sends
 
 - **Claude** (Anthropic): your request, and the code Claude Code reads to do the work, as in any Claude Code session.
-- **Codex** (OpenAI, your own account): your sentence or the issue text, the criteria, how to run the program with its examples, the names of the tests, the diff, and `REVIEW.md` from the default branch if there is one and `never_read` does not cover it. Your own Codex settings, plugins and global instructions are not used and not sent.
-- **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection.
+- **Codex** (OpenAI, your own account): your sentence or the issue text, the criteria, how to run the program with its examples, the names of the tests, the reason if a test was put off, the findings of an earlier review round, the diff, and `REVIEW.md` from the default branch if there is one and `never_read` does not cover it. Your own Codex settings, plugins and global instructions are not used and not sent.
+- **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection. `/sdlc:doctor` also asks `gh` whether you are signed in. With any remote, git reads the default branch and the branch names from `origin`.
 - Nothing else, apart from what your `commands.setup` downloads. The plugin has no server and sends no usage data. It never pushes, opens a pull request or merges.
 
-Codex runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, apart from its own program and sign-in file. If the sandbox does not work, for example on another system, Codex is not started. This was tested on macOS with Codex 0.177.4.
+When Codex works on a ticket, it runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, with these exceptions: it can read the folder it is installed in, it can read and write its sign-in files (names that start with `auth` or `.auth-` in your Codex folder), and it has a temporary folder of its own. If Codex is installed in a shared folder such as `~/.local/bin`, it can read all of `~/.local`. If the sandbox does not work, for example on another system, nothing is sent to Codex. Only `/sdlc:doctor` starts Codex outside the sandbox, to ask `codex login status`. This was tested on macOS with Codex 0.177.4.
 
 **Names that are always protected**, at any depth: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, and everything in folders named `.aws` or `.ssh`. The example config adds `secrets/**`. Your `never_read` adds to this list.
 
@@ -240,7 +240,7 @@ Claude Code asks you before `git push` and `gh pr create`, with or without anyth
 
 If you or Claude copy a protected file or a part of it into an issue, a criterion or another file, the plugin does not find it, and it can go to Codex.
 
-What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
+These are scanned for strings that look like keys: your request or the issue, the proposal, the commits, everything sent to Codex, the output of your setup, tests and program, and the PR text. Not scanned are the notes the plugin keeps for itself, such as session names, file paths and the command it ran, and what Claude Code itself reads. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
 Your tests and your program run in a macOS sandbox: no network, no writes outside a temporary folder, and no reading of your home folder apart from the folders of the tools they run, such as a Node installed there. `commands.setup` runs in the same sandbox, but with network. The protected files of the repo are not there for any of the three. The commands Claude types itself while it works follow your normal Claude Code permissions.
 
@@ -251,6 +251,8 @@ claude plugin marketplace remove sdlc-gate
 claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#<new tag>
 claude plugin install sdlc@sdlc-gate
 ```
+
+Replace all of `<new tag>`, with the brackets, by the name of the tag.
 
 To remove it:
 
@@ -273,12 +275,12 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - The Read rules are tested in the terminal with Claude Code 2.1.358, with scripted answers in place of a signed-in Claude. Claude's Grep and Glob tools are not tested; on macOS Claude Code leaves them out by default.
 - Files stored through git-crypt or Git LFS: a copy of one is not found.
 - A protected folder that is a symlink to a place outside the repo is not checked.
-- The Read rules are written as you type the path in `never_read`. Special characters such as parentheses are not adapted.
+- The Read rules are copied from `never_read`, with a `/` in front of a path that starts at the root of the repo. Special characters such as parentheses are not adapted.
 - The doctor reads only `.claude/settings.json`, not `.claude/settings.local.json` or your own Claude Code settings.
 - Adding the rules writes `.claude/settings.json` anew: the indentation changes, and only your user account can read the file on your machine. If a key is there twice, only the last one is kept. A number too large for JSON tools, such as `1e400`, makes the file invalid.
 - If the `.claude` folder is read-only, or the settings file is nested extremely deep, the doctor says only "Internal error".
 - "Codex could not start in its sandbox" can also have another cause, such as a network error. The original error is not shown.
-- The plugin refuses Claude's edits and most shell commands on `.git/sdlc`, where the results of a ticket are kept. This prevents accidents only: `rm -rf .git`, a wildcard or a script gets past it.
+- The plugin refuses Claude's edits and most shell commands on `.git/sdlc`, where the results of a ticket are kept. It does so only while a ticket is open in this checkout or its branch is checked out. This prevents accidents only: `rm -rf .git`, a wildcard or a script gets past it.
 - It also refuses some commands that only read or mention that folder, such as `cp`, `sed -n`, `find`, `open`, or `cat` with `2>/dev/null`. Use a plain `cat`, `ls` or `grep`, or your own terminal.
 - The `gh pr create` command that the plugin prints at the end is refused in the same way when Claude runs it. It works in a terminal.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
