@@ -23,7 +23,7 @@ Two limits in short: **it does not check apps yet**, and **features stop after t
 | git | `git --version` | A version number |
 | Python 3.9 or later | `python3 --version` | `Python 3.9` or higher |
 | Codex, signed in with your own account | `codex login status` | `Logged in ...` |
-| GitHub CLI, signed in. Needed for issue numbers and for the push command at the end | `gh auth status` | `Logged in to github.com` |
+| GitHub CLI, signed in. Needed for issue numbers and for the push command at the end, not for the sample in step 5 | `gh auth status` | `Logged in to github.com` |
 | The AgentKit skills `ak-test` and `ak-fix`. They come with AgentKit, a separate product that this plugin does not install (https://docs.agentkit.best). Without them the plugin does not start a ticket | `ls ~/.claude/skills` | Both names are in the list |
 | Node 22 or later, only for the sample in step 5 | `node --version` | `v22` or higher |
 
@@ -39,9 +39,9 @@ claude plugin list
 
 The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.1`. The part after `#` pins this version, so nothing changes until you decide.
 
-**Terminal, recommended for this preview:** go to the root folder of your repo and run `claude`. Always start in the root: Claude Code does not read the rules of the repo when it is started in a subfolder.
+**Terminal, recommended for this preview:** go to the root folder of your repo and run `claude`. Always start in the root: in a subfolder, Claude Code does not read the rules in the `.claude/settings.json` of the repo. To try the sample first, do step 5 up to the command `claude`.
 
-**Desktop app:** open the Code tab and start a new local session on your repo. `/ok` may be refused there, because the app must tell the plugin that a person is present, and this has not been confirmed yet. The refusal shows how to go on in a terminal.
+**Desktop app:** open the Code tab and start a new local session on the root folder of your repo. `/ok` may be refused there, because the app must tell the plugin that a person is present, and this has not been confirmed yet. The refusal shows how to go on in a terminal.
 
 ## 3. Check the setup
 
@@ -59,11 +59,13 @@ These may stay open:
 - `never_read`, `risky_paths` and `frozen_paths`: one line for each entry in your config, with the number of files it covers. `covers no file now` is fine if such files may come later. If you expected files there, check how the entry is written, see step 4.
 - `other commands called sdlc or ok`: rename them, or type `/sdlc:sdlc` and `/sdlc:ok`.
 
-**The line `Claude Code rules`** lists rules that are missing in `.claude/settings.json`: one Read rule for each protected path, and two rules that make Claude Code ask you before `git push` and `gh pr create`. Claude shows them and adds them after your yes. Your other settings stay as they are. Commit the file, so that your team gets the rules too (`git add -f .claude/settings.json` if git ignores that folder), and start Claude Code again.
+**The line `Claude Code rules`** lists rules that are missing in `.claude/settings.json`: one Read rule for each protected path, and two rules that make Claude Code ask you before `git push` and `gh pr create`. Claude shows them and adds them after your yes. The values of your other settings stay as they are.
 
 If you remove the line for `secrets/**` from `never_read`, or keep real secrets in a `secrets` folder below another folder, those files are open to Claude and to Codex.
 
 Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
+
+After both answers, **commit and push** `.claude/settings.json` to the default branch (`git add -f .claude/settings.json` if git ignores that folder), then start Claude Code again. A ticket starts from the pushed default branch, so without the push the rules are missing while it runs, and your team does not get them. A ticket does not start while the file is not committed.
 
 ## 4. Set up a repo
 
@@ -107,6 +109,7 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `verify.skip_paths` | If a ticket changes only these files, a verify without a failure or an open point says SKIPPED in place of PASS |
 | `risky_paths` | A change here stops the ticket for a person |
 | `never_read` | Never sent to Codex, and closed to the tests and the program while they run. Dotenv and key files are always on this list. See section 8 for their names and for what Claude itself reads |
+| `allowed_tools` | The tools that may work on this repo. This preview needs both `claude` and `codex`. If one is missing, a ticket does not start |
 | `codex` | Model and effort for the review. Use a model your account has |
 
 How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
@@ -125,7 +128,7 @@ Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a 
 
 `test_paths` and `verify.skip_paths` are read in another way. There, write `test/**` for everything in a folder at the root and `*.md` for a file name at any depth. A folder name alone, such as `test`, covers nothing in it.
 
-For Python there is [examples/config.python.json](../examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
+For Python there is [examples/config.python.json](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.1/examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
 
 ## 5. First run
 
@@ -145,7 +148,7 @@ git push -u origin main
 node report.js --name "Ann Lee"
 ```
 
-The program prints `Name: Ann`. The bug: the second word is lost. Now start Claude Code in the same folder:
+The program prints `Name: Ann`. The bug: the second word is lost. Now start Claude Code in the same folder. Run `/sdlc:doctor` first if you have not done step 3 here:
 
 ```sh
 claude
@@ -231,7 +234,7 @@ What holds Claude's own reading back: the Read rules refuse Claude's file tools 
 - `git show` of a protected file that is committed,
 - anything at all when Claude Code was started in a subfolder of the repo.
 
-Claude Code asks you before `git push` and `gh pr create`. It does not ask for other forms, such as `git -C . push`, and not before `gh pr merge` or a `gh api` call that writes. Turn on branch protection: it is the real lock.
+Claude Code asks you before `git push` and `gh pr create`, with or without anything after them. In a session started in a subfolder it does not ask, because these two rules are in the same file. It also does not ask for other forms, such as `git -C . push`, and not before `gh pr merge` or a `gh api` call that writes. Turn on branch protection: it is the real lock.
 
 If you or Claude copy a protected file or a part of it into an issue, a criterion or another file, the plugin does not find it, and it can go to Codex.
 
@@ -254,7 +257,7 @@ claude plugin uninstall sdlc@sdlc-gate
 claude plugin marketplace remove sdlc-gate
 ```
 
-What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. Delete them if you do not need the records. Folders named `sdlc-inbox-*` also stay in the temporary folder (`$TMPDIR`). The sample is in `~/sdlc-try`.
+What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. Delete them if you do not need the records. `.sdlc/config.json` and the rules in `.claude/settings.json` stay in your repo too. The rules go on working without the plugin; take out the lines you do not want. Folders named `sdlc-inbox-*` also stay in the temporary folder (`$TMPDIR`). The sample is in `~/sdlc-try`.
 
 ## 10. What is missing
 
@@ -268,6 +271,13 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - The Read rules are tested in the terminal with Claude Code 2.1.358, with scripted answers in place of a signed-in Claude. Claude's Grep and Glob tools are not tested; on macOS Claude Code leaves them out by default.
 - Files stored through git-crypt or Git LFS: a copy of one is not found.
 - A protected folder that is a symlink to a place outside the repo is not checked.
+- The Read rules are written as you type the path in `never_read`. Special characters such as parentheses are not adapted.
+- The doctor reads only `.claude/settings.json`, not `.claude/settings.local.json` or your own Claude Code settings.
+- Adding the rules writes `.claude/settings.json` anew: the indentation changes, and only your user account can read the file on your machine. If a key is there twice, only the last one is kept. A number too large for JSON tools, such as `1e400`, makes the file invalid.
+- If the `.claude` folder is read-only, or the settings file is nested extremely deep, the doctor says only "Internal error".
+- "Codex could not start in its sandbox" can also have another cause, such as a network error. The original error is not shown.
+- The plugin refuses Claude's edits and most shell commands on `.git/sdlc`, where the results of a ticket are kept. This prevents accidents only: `rm -rf .git`, a wildcard or a script gets past it.
+- It also refuses some commands that only read or mention that folder, such as `cp`, `sed -n`, `find`, `open`, or `cat` with `2>/dev/null`. Use a plain `cat`, `ls` or `grep`, or your own terminal.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
 - Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
 
