@@ -172,6 +172,8 @@ node report.js --name "Ann Lee"
 
 You see two commits, first the test and then the fix, and the program prints `Name: Ann Lee`. The sample has no GitHub remote, so the last message says that branch protection could not be read and gives no push command. That is expected.
 
+In a repo on GitHub with complete branch protection, the last message ends with two commands, `git push` and `gh pr create`. **Run both in a terminal, not through Claude.** The plugin refuses the second one inside Claude Code, because the PR text lies in the state folder that the plugin guards.
+
 Expect a few minutes, most of it Claude writing the test and the fix. Codex is called twice.
 
 ## 6. Commands
@@ -278,6 +280,7 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - "Codex could not start in its sandbox" can also have another cause, such as a network error. The original error is not shown.
 - The plugin refuses Claude's edits and most shell commands on `.git/sdlc`, where the results of a ticket are kept. This prevents accidents only: `rm -rf .git`, a wildcard or a script gets past it.
 - It also refuses some commands that only read or mention that folder, such as `cp`, `sed -n`, `find`, `open`, or `cat` with `2>/dev/null`. Use a plain `cat`, `ls` or `grep`, or your own terminal.
+- The `gh pr create` command that the plugin prints at the end is refused in the same way when Claude runs it. It works in a terminal.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
 - Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
 
