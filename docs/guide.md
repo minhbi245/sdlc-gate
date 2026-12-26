@@ -12,9 +12,7 @@ You type one sentence about a small bug. The plugin writes a proposal, waits for
 
 Two limits in short: **it does not check apps yet**, and **features stop after the proposal**. It runs on macOS only.
 
-**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program. Section 8 lists the names that count as dotenv and key files.
-
-**Not protected:** a broad search by Claude can read a secret file inside the repo, even one in .gitignore. Keep secret files outside the repo folder.
+**These layers prevent accidents and are not a lock.** Files in `never_read`, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program. Claude's own reading is held back by Read rules in `.claude/settings.json`, which the setup adds after your yes. A search over the whole repo or a script can still read such a file, so keep real secrets outside the repo folder. For push, the lock is GitHub branch protection. Section 8 has the details.
 
 ## 1. What you need
 
@@ -41,7 +39,7 @@ claude plugin list
 
 The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.1`. The part after `#` pins this version, so nothing changes until you decide.
 
-**Terminal, recommended for this preview:** go to your repo and run `claude`.
+**Terminal, recommended for this preview:** go to the root folder of your repo and run `claude`. Always start in the root: Claude Code does not read the rules of the repo when it is started in a subfolder.
 
 **Desktop app:** open the Code tab and start a new local session on your repo. `/ok` may be refused there, because the app must tell the plugin that a person is present, and this has not been confirmed yet. The refusal shows how to go on in a terminal.
 
@@ -53,13 +51,17 @@ If you want to try the sample, make it first with the commands in step 5, then c
 /sdlc:doctor
 ```
 
-Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` before you start: Claude Code, git, Python, Codex, AgentKit skills, sandbox-exec, Codex isolation, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SESSION_ATTENDED`.
+Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` before you start: Claude Code, git, Python, Codex, AgentKit skills, sandbox-exec, Codex isolation, Claude Code rules, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SESSION_ATTENDED`.
 
 These may stay open:
 - `gh` and `branch protection`: you can still work from a sentence, and you get no push command at the end.
-- `config on the base`: until you have done step 4.
+- `config on the base`: until you have done step 4. Run the doctor again after it, because your `never_read` adds rules.
 - `never_read`, `risky_paths` and `frozen_paths`: one line for each entry in your config, with the number of files it covers. `covers no file now` is fine if such files may come later. If you expected files there, check how the entry is written, see step 4.
 - `other commands called sdlc or ok`: rename them, or type `/sdlc:sdlc` and `/sdlc:ok`.
+
+**The line `Claude Code rules`** lists rules that are missing in `.claude/settings.json`: one Read rule for each protected path, and two rules that make Claude Code ask you before `git push` and `gh pr create`. Claude shows them and adds them after your yes. Your other settings stay as they are. Commit the file, so that your team gets the rules too (`git add -f .claude/settings.json` if git ignores that folder), and start Claude Code again.
+
+If you remove the line for `secrets/**` from `never_read`, or keep real secrets in a `secrets` folder below another folder, those files are open to Claude and to Codex.
 
 Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
 
@@ -115,7 +117,7 @@ How to write a path in `never_read`, `risky_paths` and `frozen_paths`:
 | `./private` | The same, only at the root of the repo |
 | `private/` | Only folders with this name, at any depth, with everything in them |
 | `db/migrations` | This path from the root of the repo, with everything in it |
-| `private/**` | Everything in the folder `private` at the root, at any depth. `private/*` means the same |
+| `private/**` | Everything in the folder `private` at the root of the repo, however deep. A `private` folder below another folder is not covered. `private/*` means the same |
 | `config/*.json` | Names that end in `.json` directly in the folder `config` at the root, not in its subfolders |
 | `*.pem` | Every name that ends in `.pem`, at any depth. `*` stands for any part of one name |
 
@@ -195,6 +197,7 @@ Going back never erases a failed run or a used review round.
 | The whole proposal has not been shown | Ask Claude to show the proposal again, read it, type `/ok` |
 | Codex is not signed in | `codex login`, then ask Claude to run the step again. If it says so again, Codex keeps your sign-in in the keychain: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login` once more |
 | Codex runs only inside the macOS sandbox | The sandbox does not work here, so Codex was not started. `/sdlc:doctor` shows it in the line `Codex isolation`. There is no way to go on without it |
+| Codex could not start in its sandbox | This kind of Codex install is not supported by the preview, for example one behind a version manager. Use the standalone install |
 | Codex is out of quota | Wait until the time it names, then ask Claude to run the step again. No review round is used up, also when a Codex call is cut off. After six failed or cut off calls on one ticket, it stops and a person takes over |
 | The test must fail on a comparison | Claude writes a better test. If it repeats, describe the wrong output more exactly |
 | verify FAIL | The ticket goes back to the code once. After two failures, or two review rounds, it stops for you. Read `verify/` in the state folder |
@@ -202,11 +205,10 @@ Going back never erases a failed run or a used review round.
 | It touches a risky, frozen or existing test file | A person takes over. This preview does not do it |
 | A Codex launch is still running | Wait until it ends, or until the time the message names. Then ask Claude to go on |
 | A person must check these test files | They sit in a folder without `__init__.py`, so they were not run. Add that file, or run them by hand |
-| A commit touches a copy of a never-read file | The change holds the content of a protected file under another name. A person takes over |
 | The base moved | Ask Claude to go back to the proposal. It starts from the new base and needs a new `/ok` |
 | Branch protection is missing or could not be read | You get no push command. Your branch and the PR text are still good. Ask an admin to turn on what the message names. Only classic branch protection is read, not rulesets |
 
-**When a person takes over:** the ticket is stopped and your branch stays as it is, with its commits. You can finish it by hand, start a new ticket, or write "go back to the proposal". Nothing was pushed. If the message is about a copy of a never-read file, take that commit out of the branch before you push: a later commit that deletes the file leaves the content in the history.
+**When a person takes over:** the ticket is stopped and your branch stays as it is, with its commits. You can finish it by hand, start a new ticket, or write "go back to the proposal". Nothing was pushed. If the ticket stopped because a commit touches a never-read file, take that commit out of the branch before you push: a later commit that deletes the file leaves the content in the history.
 
 The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify output and a log of each step.
 
@@ -219,11 +221,19 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 
 Codex runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, apart from its own program and sign-in file. If the sandbox does not work, for example on another system, Codex is not started. This was tested on macOS with Codex 0.177.4.
 
-**Names that are always protected**, at any depth: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, and everything in folders named `.aws`, `.ssh` or `secrets`. Your `never_read` adds to this list.
+**Names that are always protected**, at any depth: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, and everything in folders named `.aws` or `.ssh`. The example config adds `secrets/**`. Your `never_read` adds to this list.
 
-What the hook does for Claude's own reading: while a ticket is open, it refuses a command that names a protected file, such as `cat .env`. It refuses the same for Claude's file tools (Read, Edit, Write, Grep and Glob) when they name such a file. It does not check searches over a whole folder. `.gitignore` does not prevent such a search in every case.
+What holds Claude's own reading back: the Read rules refuse Claude's file tools and commands such as `cat .env` or `grep KEY .env`. They do not stop:
 
-If you or Claude copy text from a protected file into an issue, a criterion or a new file, the plugin cannot know it. It only finds an exact copy of the whole file.
+- a search over the whole repo, such as `rg KEY`,
+- a script that opens the file itself, such as one in Python,
+- a command inside another shell, such as `sh -c -- 'cat .env'`,
+- `git show` of a protected file that is committed,
+- anything at all when Claude Code was started in a subfolder of the repo.
+
+Claude Code asks you before `git push` and `gh pr create`. It does not ask for other forms, such as `git -C . push`, and not before `gh pr merge` or a `gh api` call that writes. Turn on branch protection: it is the real lock.
+
+If you or Claude copy a protected file or a part of it into an issue, a criterion or another file, the plugin does not find it, and it can go to Codex.
 
 What the plugin sends to Codex or stores is scanned for strings that look like keys. What Claude Code itself reads is not scanned. The scan works on patterns, so it can miss one: do not put secrets in issues or code.
 
@@ -253,10 +263,11 @@ What stays: `.git/sdlc/` in each repo and `~/.config/sdlc-gate/adapters.json`. D
 - Push, pull request and CI. A person does these.
 - macOS only. Claude Code only. Codex is the only reviewer, and AgentKit the only set of work skills.
 - A source file that your test command names, such as `node --check report.js`, is frozen: a bug in that file stops for a person.
-- If you start Claude Code through a symlink to a subfolder of the repo, the hook does not check commands.
 - `pretest` and `posttest` scripts in `package.json` are not followed, so the files they name are not frozen.
-- The hook does not check searches over a whole folder.
 - A Codex sign-in that is kept in the keychain, and Codex installed with npm or Homebrew, are not tested.
+- The Read rules are tested in the terminal with Claude Code 2.1.358, with scripted answers in place of a signed-in Claude. Claude's Grep and Glob tools are not tested; on macOS Claude Code leaves them out by default.
+- Files stored through git-crypt or Git LFS: a copy of one is not found.
+- A protected folder that is a symlink to a place outside the repo is not checked.
 - `/ok` means "the person at this session agreed". It is not proof that a human typed it.
 - Someone with your GitHub sign-in can still merge by hand. Only branch protection can stop that.
 

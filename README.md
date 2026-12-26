@@ -7,9 +7,7 @@ Two limits:
 - It does not check apps yet. Only command-line programs can be verified.
 - Features stop after the proposal.
 
-**Protected:** files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program.
-
-**Not protected:** a broad search by Claude can read a secret file inside the repo, even one in .gitignore. Keep secret files outside the repo folder.
+**These layers prevent accidents and are not a lock.** Files in `never_read`, dotenv files and key files are kept out of what the plugin sends to Codex, and closed to your tests and your program. Claude's own reading is held back by Read rules in `.claude/settings.json`, which the setup adds after your yes. A search over the whole repo or a script can still read such a file, so keep real secrets outside the repo folder. For push, the lock is GitHub branch protection.
 
 ## Install
 
