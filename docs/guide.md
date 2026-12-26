@@ -55,7 +55,7 @@ Each line says `ok`, `missing` or `unknown`, with a fix. These must be `ok` befo
 
 These may stay open:
 - `gh` and `branch protection`: you can still work from a sentence, and you get no push command at the end.
-- `config on the base`: until you have done step 4. Run the doctor again after it, because your `never_read` adds rules.
+- `config on the base`: until you have done step 4. Until then the line `Claude Code rules` says `unknown`, because the rules come from your config. Run the doctor again after step 4.
 - `never_read`, `risky_paths` and `frozen_paths`: one line for each entry in your config, with the number of files it covers. `covers no file now` is fine if such files may come later. If you expected files there, check how the entry is written, see step 4.
 - `other commands called sdlc or ok`: rename them, or type `/sdlc:sdlc` and `/sdlc:ok`.
 
