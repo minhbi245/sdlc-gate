@@ -65,7 +65,7 @@ If you remove the line for `secrets/**` from `never_read`, or keep real secrets 
 
 Claude then asks whether to save the choice of AgentKit and Codex. Say yes.
 
-After both answers, **commit and push** `.claude/settings.json` to the default branch (`git add -f .claude/settings.json` if git ignores that folder), then start Claude Code again. A ticket starts from the pushed default branch, so without the push the rules are missing while it runs, and your team does not get them. A ticket does not start while git shows the file as changed or new. If git ignores the `.claude` folder, nothing warns you: check with `git ls-files .claude/settings.json` that the file is committed.
+After both answers, **commit and push** `.claude/settings.json` to the default branch (`git add -f .claude/settings.json` if git ignores that folder), then start Claude Code again. A ticket starts from the pushed default branch, so without the push the rules are missing while it runs, and your team does not get them. A ticket does not start while git shows the file as changed or new. If git ignores the `.claude` folder, nothing warns you: check with `git ls-tree HEAD -- .claude/settings.json` that the file is committed. No output means that it is not.
 
 ## 4. Set up a repo
 
@@ -186,7 +186,7 @@ Expect a few minutes, most of it Claude writing the test and the fix. Codex is c
 | See where it is | `/sdlc:status` |
 | Go on after a break | Open Claude Code on the ticket branch and type `/sdlc` with the same sentence or number |
 | Go back to the proposal | Write "go back to the proposal". Claude runs `sdlc-gate back intake` |
-| Go back to the code | Write "go back to the code". Claude runs `sdlc-gate back build`. This works only after the failing test exists, and not on a stopped ticket |
+| Go back to the code | Write "go back to the code". Claude runs `sdlc-gate back build`. This works only after the failing test exists, and not on a stopped ticket or when the review rounds or verify runs are used up |
 | Make it a higher tier | Write "make this Tier 2". This preview then stops. A tier never goes down |
 | Check the setup | `/sdlc:doctor`, or `/sdlc:doctor --live` to include one tiny Codex call |
 
@@ -224,7 +224,7 @@ The state of a ticket is in `.git/sdlc/<ticket>/`: the PR text, the verify outpu
 - **GitHub**, read only and only with a GitHub remote: the issue, the open pull requests and the branch protection. `/sdlc:doctor` also asks `gh` whether you are signed in. With any remote, git reads the default branch and the branch names from `origin`.
 - Nothing else, apart from what your `commands.setup` downloads. The plugin has no server and sends no usage data. It never pushes, opens a pull request or merges.
 
-When Codex works on a ticket, it runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, with these exceptions: it can read the folder it is installed in, it can read and write its sign-in files (names that start with `auth` or `.auth-` in your Codex folder), and it has a temporary folder of its own. If Codex is installed in a shared folder such as `~/.local/bin`, it can read all of `~/.local`. If the sandbox does not work, for example on another system, nothing is sent to Codex. Only `/sdlc:doctor` starts Codex outside the sandbox, to ask `codex login status`. This was tested on macOS with Codex 0.177.4.
+When Codex works on a ticket, it runs in its own macOS sandbox. It cannot read or change your repo, your home folder or temporary folders, with these exceptions: it can read the folder it is installed in, and if that Codex is a script, such as the one from npm, also the folder of the program that runs it, such as Node; it can read and write its sign-in files (names that start with `auth` or `.auth-` in your Codex folder), and it has a temporary folder of its own. If Codex is installed in a shared folder such as `~/.local/bin`, it can read all of `~/.local`. If the sandbox does not work, for example on another system, nothing is sent to Codex. Only `/sdlc:doctor` starts Codex outside the sandbox, to ask `codex login status`. This was tested on macOS with Codex 0.177.4.
 
 **Names that are always protected**, at any depth: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, and everything in folders named `.aws` or `.ssh`. The example config adds `secrets/**`. Your `never_read` adds to this list.
 
