@@ -34,6 +34,7 @@ SIGNED_OUT = (
     'sign-in in the keychain: set cli_auth_credentials_store = "file" in config.toml of your Codex folder and run '
     "`codex login` once more."
 )
+NOT_STARTED = "Codex could not start in its sandbox, and this kind of install is not supported by the preview."
 QUIET_ITEMS = ("agent_message", "reasoning")
 TOOL_RECORDS = ("function_call", "custom_tool_call", "local_shell_call", "web_search_call", "tool_search_call")
 PREAMBLE = "Use no tool, run no command and search nothing. Answer only from the text below, in the required JSON form.\n\n"
@@ -66,11 +67,11 @@ def places(repo):
     return [os.path.realpath(str(path)) for path in [repo.root, repo.common] + trees]
 
 
-def _notes(repo, commit, never_read, covered):
-    for _, _, blob, path in repo.files(commit):
+def _notes(repo, commit, never_read):
+    for _, _, _, path in repo.files(commit):
         if path != "REVIEW.md":
             continue
-        if diffs.left_out(path, (blob,), never_read, covered):
+        if guard.never_read(path, never_read):
             return "REVIEW.md is never read here, so it was left out."
         return repo.blob(commit, path).decode("utf-8", "replace") or "none"
     return "none"
@@ -83,11 +84,10 @@ def _binary_data(repo, old, new, change):
     return b"\0" in (repo.blob(old if change["status"] == "D" else new, path) or b"")
 
 
-def _diff(repo, old, new, never_read, covered):
+def _diff(repo, old, new, never_read):
     shown, hidden = [], []
     for change in repo.changes(old, new):
-        left = diffs.left_out(change["path"], (change["old"], change["new"]), never_read, covered)
-        (hidden if left else shown).append(change)
+        (hidden if guard.never_read(change["path"], never_read) else shown).append(change)
     binary = [c["path"] for c in shown if _binary_data(repo, old, new, c)]
     paths = [c["path"] for c in shown if c["path"] not in binary]
     text = ""
@@ -100,16 +100,14 @@ def _diff(repo, old, new, never_read, covered):
 
 
 def compose(repo, never_read, parts):
-    change = next((part for part in parts if isinstance(part, Diff)), None)
-    covered = diffs.covered_files(repo, never_read, change.old, change.new) if change else {}
     lines, binary = [], []
     for part in parts:
         if isinstance(part, str):
             lines.append(part)
         elif isinstance(part, Notes):
-            lines.append(_notes(repo, part.commit, never_read, covered))
+            lines.append(_notes(repo, part.commit, never_read))
         else:
-            added, binary = _diff(repo, part.old, part.new, never_read, covered)
+            added, binary = _diff(repo, part.old, part.new, never_read)
             lines += added
     return Text(_COMPOSED, "\n".join(lines), places(repo), binary)
 
@@ -317,8 +315,6 @@ class Codex(Reviewer):
             program = os.path.realpath(binary)
             args, env, home = _boxed(program, call, prompt.places, command(program, model, effort, schema_path))
             out, err, code = self._launch(args, empty, env, data, minutes)
-            if code != 0 and not out and err.startswith(b"sandbox-exec:"):
-                raise CodexFailed("The sandbox for Codex could not start, so Codex was not started.")
             guard.require_no_secret(out + b"\n" + err, "the output of Codex")
             answer = self._accept(out, err, code, model, effort, home)
         guard.require_no_secret(answer, "the answer of Codex")
@@ -347,6 +343,8 @@ class Codex(Reviewer):
 
     def _accept(self, out, err, code, model, effort, home):
         text = (out + b"\n" + err).decode("utf-8", "replace")
+        if not any(line.lstrip().startswith(b"{") for line in out.splitlines()):
+            raise CodexFailed(_plain_failure(text) or NOT_STARTED)
         try:
             events = _events(out)
         except CodexFailed as failed:

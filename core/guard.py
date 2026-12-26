@@ -24,9 +24,9 @@ NEVER_READ = (
     ".pypirc",
     ".netrc",
     "credentials.json",
+    ".aws",
+    ".ssh",
 )
-SECRET_FOLDERS = (".aws", ".ssh", "secrets")
-NEVER_READ += SECRET_FOLDERS
 
 FROZEN = (
     "package.json",

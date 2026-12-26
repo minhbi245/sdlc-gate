@@ -90,13 +90,13 @@ class RealSandbox(WorldTest):
 
     def test_a_tree_has_no_git_folder_and_no_never_read_file(self):
         self.world.write("keys/server.pem", "not a real key\n")
-        self.world.write("config/secrets/a.txt", "x\n")
+        self.world.write("secrets/a.txt", "x\n")
         head = self.world.commit("add")
         with sandbox.Box(self.repo, self.cfg) as box:
             tree = box.tree(self.base, head)
             self.assertFalse((tree / ".git").exists())
             self.assertFalse((tree / "keys" / "server.pem").exists())
-            self.assertFalse((tree / "config" / "secrets" / "a.txt").exists())
+            self.assertFalse((tree / "secrets" / "a.txt").exists())
             self.assertTrue((tree / "report.js").exists())
 
     def test_a_command_past_its_time_is_stopped(self):

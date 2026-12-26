@@ -13,7 +13,7 @@ from core.result import Refused, Stop, progress, with_way_out
 REQUEST_LIMIT = 100_000
 USAGE = (
     "start <sentence|number|-> | intake --file F | answers --file F | raise --tier N | expected | red --file F | "
-    "built --file F | gates | review | verify | finish | next | status | back <intake|build> | doctor [--live] [--accept]"
+    "built --file F | gates | review | verify | finish | next | status | back <intake|build> | doctor [--live] [--accept] [--rules]"
 )
 
 
@@ -39,9 +39,9 @@ def dispatch(command, rest, cwd):
     if command == "doctor":
         from core import doctor
 
-        if set(rest) - {"--live", "--accept"}:
-            raise Refused("doctor takes --live and --accept only.")
-        return doctor.run(cwd, live="--live" in rest, accept="--accept" in rest)
+        if set(rest) - {"--live", "--accept", "--rules"}:
+            raise Refused("doctor takes --live, --accept and --rules only.")
+        return doctor.run(cwd, live="--live" in rest, accept="--accept" in rest, rules="--rules" in rest)
     repo = Repo(cwd)
     if command == "start":
         from core import intake

@@ -12,6 +12,7 @@ core/adapters/base.py
 core/adapters/codex.py
 core/build.py
 core/calls.py
+core/claude_rules.py
 core/cli.py
 core/comments.py
 core/config.py
@@ -51,6 +52,7 @@ tests/__init__.py
 tests/support.py
 tests/test_adapter_agentkit.py
 tests/test_bypass.py
+tests/test_claude_rules.py
 tests/test_comments.py
 tests/test_door.py
 tests/test_e2e.py

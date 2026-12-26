@@ -211,7 +211,7 @@ class OneReading(unittest.TestCase):
             self.assertEqual(refusals, [None, None, None], line)
             wanted = [path for path in paths if guard.covers(path, (line,))]
             never = parsed(never_read=[line])["never_read"]
-            self.assertEqual([p for p in paths if diffs.left_out(p, (), never, {})], wanted, line)
+            self.assertEqual([p for p in paths if guard.never_read(p, never)], wanted, line)
             opened = {entry[3] for entry in sandbox.open_to_tests(listed.files(""), never)}
             self.assertEqual([p for p in paths if p not in opened], wanted, line)
             for field in FIELDS:

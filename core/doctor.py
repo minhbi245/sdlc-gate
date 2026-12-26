@@ -6,16 +6,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core import config, context, github, guard, intake, sandbox, store
+from core import claude_rules, config, context, github, guard, intake, sandbox, store
 from core.adapters import agentkit, codex
 from core.gitio import Repo
 from core.result import LIMIT_APPS, LIMIT_FEATURES, STEP_NAMES, Stop
 
 CLAUDE_MINIMUM = (2, 1, 295)
 PROTECTS = (
-    "Protected: files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and "
-    "closed to your tests and your program. Not protected: a broad search by Claude can read a secret file inside the "
-    "repo, even one in .gitignore."
+    "These layers prevent accidents and are not a lock. Files in never_read, dotenv files and key files are kept out "
+    "of what the plugin sends to Codex and closed to your tests and your program. Claude's own reading is held back by "
+    "the Read rules in .claude/settings.json. A search over the whole repo or a script can still read such a file. For "
+    "git push and gh the lock is GitHub branch protection."
 )
 TINY = {"type": "object", "additionalProperties": False, "required": ["answer"], "properties": {"answer": {"type": "string"}}}
 
@@ -151,17 +152,25 @@ def _repository(cwd):
         return [
             _line("config on the base", "missing" if stop.code == 1 else "unknown", stop.reason, "See the examples folder."),
             _line("branch protection", "unknown", "the base could not be read", "Fix the line above first."),
-        ]
+        ], None
     slug = github.slug(repo.origin_url())
     fix = "Ask a repo admin to protect the default branch."
     if not slug:
-        return lines + [_line("branch protection", "unknown", "origin is not a GitHub remote", fix)]
+        return lines + [_line("branch protection", "unknown", "origin is not a GitHub remote", fix)], cfg
     try:
         missing = github.missing_protection(github.protection(slug, branch))
     except github.Unreadable as problem:
-        return lines + [_line("branch protection", "unknown", str(problem), fix)]
+        return lines + [_line("branch protection", "unknown", str(problem), fix)], cfg
     note = "missing: " + ", ".join(missing) if missing else "complete"
-    return lines + [_line("branch protection", "missing" if missing else "ok", note, fix)]
+    return lines + [_line("branch protection", "missing" if missing else "ok", note, fix)], cfg
+
+
+def _rules(root, cfg, write):
+    if cfg is None:
+        note = "the config on the base could not be read, so the rules were not compared"
+        return _line(claude_rules.CHECK, "unknown", note), []
+    state, note, written = claude_rules.check(Path(root), cfg["never_read"], write)
+    return _line(claude_rules.CHECK, state, note), written
 
 
 def _live(cwd):
@@ -176,14 +185,17 @@ def _live(cwd):
     except Stop as stop:
         return _line("live Codex call", "unknown", stop.reason, "Fix the config on the base first.")
     except codex.CodexFailed as failed:
-        return _line("live Codex call", "missing", failed.reason, "Run codex login, then doctor --live again.")
+        return _line("live Codex call", "missing", failed.reason, "Fix what this line names, then run doctor --live again.")
     return _line("live Codex call", "ok", "answered with the configured model and effort")
 
 
-def run(cwd, live=False, accept=False):
+def run(cwd, live=False, accept=False, rules=False):
     code, top = _output(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"])
     root = top if code == 0 and top else str(cwd)
-    lines = _tools() + [_skills(root), _sandbox(), _isolation(root), _other_commands(root)] + _environment() + _repository(cwd)
+    lines = _tools() + [_skills(root), _sandbox(), _isolation(root), _other_commands(root)] + _environment()
+    repository, cfg = _repository(cwd)
+    held, written = _rules(root, cfg, rules)
+    lines += repository + [held]
     if live:
         lines.append(_live(cwd))
     path = intake.choice_path()
@@ -194,6 +206,7 @@ def run(cwd, live=False, accept=False):
     saved = "saved in %s" % path if path.exists() else "not saved. After the person agrees: sdlc-gate doctor --accept"
     say = [PROTECTS]
     say += ["%s: %s - %s%s" % (l["check"], l["state"], l["note"], " Fix: " + l["fix"] if l["fix"] else "") for l in lines]
+    say += written
     say.append("Adapters: work=%s, reviewer=%s, %s." % (choice["work"], choice["reviewer"], saved))
     say += [LIMIT_APPS, LIMIT_FEATURES]
     return {

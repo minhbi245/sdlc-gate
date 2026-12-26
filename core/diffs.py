@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import re
 
 from core import comments, guard
@@ -24,32 +23,6 @@ def forbidden(path, cfg):
     return None
 
 
-def left_out(path, blobs, never_read, covered):
-    return guard.never_read(path, never_read) or any(blob in covered for blob in blobs)
-
-
-def covered_files(repo, never_read, base, head):
-    found = {}
-    for commit in [base] + repo.text("rev-list", "%s..%s" % (base, head)).split():
-        for _, kind, blob, path in repo.files(commit):
-            if kind == "blob" and guard.never_read(path, never_read):
-                found.setdefault(blob, path)
-    root, here = str(repo.root), []
-    for folder, folders, files in os.walk(root):
-        folders[:] = [name for name in folders if name != ".git"]
-        for name in files:
-            full = os.path.join(folder, name)
-            path = os.path.relpath(full, root)
-            if guard.never_read(path, never_read) and os.path.isfile(full) and os.access(full, os.R_OK):
-                here.append(path)
-    for at in range(0, len(here), 500):
-        some = here[at : at + 500]
-        for blob, path in zip(repo.text("hash-object", "--", *some).split(), some):
-            found.setdefault(blob, path)
-    found.pop(repo.text("hash-object", "-t", "blob", "/dev/null"), None)
-    return found
-
-
 def command_files(repo, cfg, base):
     files = {e[3] for e in repo.files(base)}
     try:
@@ -68,7 +41,6 @@ def command_files(repo, cfg, base):
 def check_commits(repo, cfg, base, head):
     existing = {e[3].lower() for e in repo.files(base)}
     commands = command_files(repo, cfg, base)
-    covered = covered_files(repo, cfg["never_read"], base, head)
     for commit, parent in repo.commits(base, head):
         message = repo.bytes("cat-file", "commit", commit)
         rule = guard.secret_rule(message)
@@ -79,11 +51,6 @@ def check_commits(repo, cfg, base, head):
             why = forbidden(path, cfg)
             if why:
                 raise NeedsPerson("commit %s touches %s: %s" % (short, why, path))
-            twin = covered.get(change["new"]) or covered.get(change["old"])
-            if twin:
-                raise NeedsPerson(
-                    "commit %s touches a copy of a never-read file: %s has the content of %s" % (short, path, twin)
-                )
             if path.lower() in commands:
                 raise NeedsPerson(
                     "commit %s touches %s: the %s command names this file, so a ticket cannot change it"

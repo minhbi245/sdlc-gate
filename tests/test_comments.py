@@ -149,8 +149,10 @@ class ShellStrings(unittest.TestCase):
 
 class Guard(unittest.TestCase):
     def test_built_in_names_apply_without_config_and_ignore_case(self):
-        for path in (".env", "a/.ENV.local", "x/id_rsa", "secrets/a", "k/server.PEM"):
+        for path in (".env", "a/.ENV.local", "x/id_rsa", "h/.aws/c", ".ssh/c", "k/server.PEM"):
             self.assertTrue(guard.never_read(path), path)
+        for path in ("secrets/a", "internal/secrets/s.go"):
+            self.assertFalse(guard.never_read(path), path)
         for path in ("package.json", "a/b/Cargo.lock", "test/conftest.py", ".github/workflows/x.yml", "Makefile"):
             self.assertTrue(guard.frozen(path), path)
         self.assertFalse(guard.never_read("src/env.py"))

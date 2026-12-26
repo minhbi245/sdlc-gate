@@ -32,64 +32,30 @@ class Fence(WorldTest):
         return result and result["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_with_no_open_ticket_it_allows_and_says_nothing(self):
-        self.assertIsNone(self.denied("Bash", command="git push origin main"))
-
-    def test_publishing_commands_are_refused_while_a_ticket_is_open(self):
-        self.passes("start", SENTENCE)
-        for command in (
-            "git push",
-            "git -C '/a b' push --force",
-            "cd /tmp && git push origin x",
-            "sh -c 'git push'",
-            "gh pr create --fill",
-            "gh pr merge 3 --squash",
-            "env X=1 gh pr merge",
-            "gh api -X DELETE repos/a/b",
-            "gh api repos/a/b/issues -f title=x",
-            "gh api graphql -f query=x",
-        ):
-            self.assertTrue(self.denied("Bash", command=command), command)
-        for command in ("git status", "git commit -m 'push later'", "gh pr view 1", "gh api repos/a/b", "npm test"):
-            self.assertIsNone(self.denied("Bash", command=command), command)
+        self.assertIsNone(self.denied("Bash", command="rm -rf .git/sdlc"))
 
     def test_the_text_of_a_request_on_stdin_is_not_read_as_commands(self):
         self.passes("start", SENTENCE)
-        body = "it's broken: git push and .env"
+        body = "it's broken: rm -rf .git/sdlc"
         self.assertIsNone(self.denied("Bash", command="sdlc-gate start - <<'SDLC_REQUEST'\n%s\nSDLC_REQUEST" % body))
-        self.assertTrue(self.denied("Bash", command="sh <<'END'\ngit push\nEND"))
-        self.assertTrue(self.denied("Bash", command="sdlc-gate start - <<'END'\nx\nEND\ngit push"))
+        self.assertTrue(self.denied("Bash", command="sh <<'END'\nrm -rf .git/sdlc\nEND"))
+        self.assertTrue(self.denied("Bash", command="sdlc-gate start - <<'END'\nx\nEND\nrm -rf .git/sdlc"))
 
     def test_the_state_folder_cannot_be_written_but_can_be_read(self):
         self.passes("start", SENTENCE)
         state = self.world.ticket_dir() / "state.json"
         self.assertTrue(self.denied("Write", file_path=str(state)))
         self.assertTrue(self.denied("Edit", file_path=".git/sdlc/x/state.json"))
-        for command in ("echo x > .git/sdlc/a/state.json", "rm -rf .git/sdlc", "cp a '%s'" % state):
-            self.assertTrue(self.denied("Bash", command=command), command)
-        self.assertIsNone(self.denied("Bash", command="cat '%s'" % state))
-        self.assertIsNone(self.denied("Read", file_path=str(state)))
-
-    def test_never_read_files_are_refused_to_file_tools_and_bash(self):
-        self.world.write("notes.txt", "x")
-        self.passes_after_commit()
-        self.world.write(".env", "A=1\n")
-        for tool, given in (
-            ("Read", {"file_path": str(self.world.work / ".env")}),
-            ("Edit", {"file_path": "secrets/token.txt"}),
-            ("Grep", {"pattern": "x", "path": ".env"}),
-            ("Glob", {"pattern": "**/.env*"}),
-            ("Bash", {"command": "cat .env"}),
-            ("Bash", {"command": "cat .e*"}),
-            ("Bash", {"command": "git show HEAD:.env"}),
-            ("Bash", {"command": "head < ~/.ssh/id_rsa"}),
+        self.assertTrue(self.denied("MultiEdit", file_path=str(state)))
+        self.assertTrue(self.denied("NotebookEdit", notebook_path=".git/sdlc/x.ipynb"))
+        for command in (
+            "echo x > .git/sdlc/a/state.json", "rm -rf .git/sdlc", "cp a '%s'" % state, "cd .git && rm -r sdlc",
+            "sh -c 'rm -rf .git/sdlc'", 'echo "$(rm -rf .git/sdlc)"', "cat x > .git/sdlc/a", "echo 'x > .git/sdlc/a",
         ):
-            self.assertTrue(self.denied(tool, **given), (tool, given))
-        self.assertIsNone(self.denied("Read", file_path="report.js"))
-
-    def passes_after_commit(self):
-        self.world.commit("notes")
-        self.world.git(self.world.work, "push", "-q", "origin", "main")
-        self.passes("start", SENTENCE)
+            self.assertTrue(self.denied("Bash", command=command), command)
+        for command in ("cat '%s'" % state, "head -n1 .git/sdlc/a", "grep x .git/sdlc/a", "ls .git/sdlc"):
+            self.assertIsNone(self.denied("Bash", command=command), command)
+        self.assertIsNone(self.denied("Read", file_path=str(state)))
 
     def test_the_hooks_record_the_session_and_the_subagent(self):
         self.passes("start", SENTENCE)
@@ -140,6 +106,13 @@ class Manifests(unittest.TestCase):
             for hook in groups[0]["hooks"]:
                 self.assertTrue(re.search(r'"\$\{CLAUDE_PLUGIN_ROOT\}[^"]*"', hook["command"]))
         self.assertNotIn("Stop", hooks)
+
+    def test_the_hook_runs_before_bash_and_the_editing_tools_only(self):
+        [group] = json.loads((ROOT / "harness" / "claude" / "hooks.json").read_text())["hooks"]["PreToolUse"]
+        for tool in ("Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+            self.assertTrue(re.search(group["matcher"], tool), tool)
+        for tool in ("Read", "Grep", "Glob"):
+            self.assertIsNone(re.search(group["matcher"], tool), tool)
 
     def test_the_ok_hook_fires_for_this_plugin_command_only(self):
         hooks = json.loads((ROOT / "harness" / "claude" / "hooks.json").read_text())["hooks"]

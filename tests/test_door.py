@@ -22,7 +22,7 @@ PUBLIC = {"Codex", "CodexFailed", "Diff", "Notes", "compose", "marker_stays_clos
 
 
 class Ticket:
-    def __init__(self, files, never_read=("private",), ignored=()):
+    def __init__(self, files, never_read=("private",)):
         self.base = Path(tempfile.mkdtemp(prefix="sdlc-door-")).resolve()
         self.env = dict(
             clean_env(), GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
@@ -32,7 +32,6 @@ class Ticket:
         self.git("init", "--quiet", "-b", "main")
         data = json.loads((ROOT / "examples" / "config.node.json").read_text())
         data.update(never_read=list(never_read))
-        (self.base / ".git" / "info" / "exclude").write_text("".join(path + "\n" for path in ignored))
         self.first = self.commit(dict(files, **{".sdlc/config.json": json.dumps(data)}))
 
     def git(self, *args):
@@ -91,23 +90,6 @@ class Pack(unittest.TestCase):
         ticket = self.ticket({})
         ticket.commit({"private/logo.png": b"\x00" + MARK.encode(), "open.txt": "OPEN-CHANGE\n"})
         self.assert_nothing_of(ticket.pack(), "logo.png")
-
-    def test_a_file_renamed_out_of_a_covered_folder_stays_out(self):
-        ticket = self.ticket({"private/a.txt": MARK + "\n"})
-        ticket.commit({"private/a.txt": None, "moved.txt": MARK + "\n", "open.txt": "OPEN-CHANGE\n"})
-        self.assert_nothing_of(ticket.pack(), "private/a.txt", "moved.txt")
-
-    def test_a_plain_copy_stays_out_whether_the_covered_file_is_tracked_or_ignored(self):
-        ticket = self.ticket({"private/a.txt": MARK + " tracked\n"}, ignored=("keys/",))
-        ticket.write("keys/server.pem", MARK + " ignored\n")
-        ticket.commit({"notes.txt": MARK + " tracked\n", "other.txt": MARK + " ignored\n", "open.txt": "OPEN-CHANGE\n"})
-        self.assert_nothing_of(ticket.pack(), "notes.txt", "other.txt")
-
-    def test_a_copy_of_what_a_covered_file_held_in_any_commit_of_the_ticket_stays_out(self):
-        ticket = self.ticket({"private/a.txt": "old\n"})
-        ticket.commit({"private/a.txt": MARK + "\n"})
-        ticket.commit({"private/a.txt": "old\n", "notes.txt": MARK + "\n", "open.txt": "OPEN-CHANGE\n"})
-        self.assert_nothing_of(ticket.pack(), "notes.txt")
 
     def test_review_rules_that_are_never_read_are_named_as_left_out_and_not_sent(self):
         for line in ("REVIEW.md", "*.md", "./REVIEW.md", "review.md"):
@@ -178,7 +160,7 @@ class Door(unittest.TestCase):
 
 WITH_SECRETS = {
     "report.js": NODE_PROGRAM, "test/old.test.js": NODE_OLD_TEST, "private/a.txt": MARK + " in a\n",
-    "data.txt": MARK + " in data\n", ".gitignore": ".env\n",
+    "data.txt": MARK + " in data\n",
 }
 
 
@@ -189,10 +171,6 @@ def close_private(data):
 class Whole(Flow):
     world_options = {"files": WITH_SECRETS, "edit_config": close_private}
     stage = "tested"
-
-    def setUp(self):
-        super().setUp()
-        self.world.write(".env", MARK + " in env\n")
 
     def gates_stop(self, *words):
         self.write_fix()
@@ -217,16 +195,6 @@ class Whole(Flow):
     def test_a_rename_into_a_covered_folder_stops_before_codex(self):
         self.moved("data.txt", "private/data.txt")
         self.gates_stop("never-read file", "private/data.txt")
-
-    def test_a_copy_of_a_covered_file_stops_with_both_names(self):
-        shutil.copy(str(self.world.work / "private" / "a.txt"), str(self.world.work / "notes.txt"))
-        self.world.commit("copy", "notes.txt")
-        self.gates_stop("notes.txt", "private/a.txt")
-
-    def test_a_copy_of_an_ignored_covered_file_stops_with_both_names(self):
-        shutil.copy(str(self.world.work / ".env"), str(self.world.work / "notes.txt"))
-        self.world.commit("copy", "notes.txt")
-        self.gates_stop("notes.txt", ".env")
 
     def test_a_covered_file_changed_and_put_back_stops_before_codex(self):
         for text in ("changed\n", MARK + " in a\n"):

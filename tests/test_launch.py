@@ -147,6 +147,25 @@ class TooOld(Launch):
         self.ran_like_with_no_launch(os.getpid(), 20 * 60 + 61)
 
 
+class CannotStart(Launch):
+    def review_with_program(self, script):
+        (self.world.bin / "codex").write_text("#!/bin/sh\n" + script)
+        return self.refused("review", code=2)["reason"]
+
+    def test_a_codex_that_ends_with_no_json_says_it_could_not_start(self):
+        for script in ("exit 126\n", "echo broken\nexit 126\n", "exit 0\n"):
+            with self.subTest(script):
+                self.assertEqual(
+                    self.review_with_program(script),
+                    "Codex could not start in its sandbox, and this kind of install is not supported by the preview.",
+                )
+                self.assertEqual(self.world.state()["review_rounds"], 0)
+
+    def test_the_sign_in_and_quota_cases_keep_their_own_words(self):
+        self.assertIn("not signed in", self.review_with_program("echo 'Not logged in' >&2\nexit 126\n"))
+        self.assertIn("out of quota", self.review_with_program("echo 'usage limit' >&2\nexit 126\n"))
+
+
 class Late(Launch):
     def overtaken(self, step, first, second):
         age = [sys.executable, "-I", "-c", AGE, str(self.state_path())]

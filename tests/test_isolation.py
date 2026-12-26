@@ -502,7 +502,7 @@ class Isolation(Case):
 
 
 class NoSandboxNoCall(Case):
-    def refused(self):
+    def refused(self, words="not started"):
         stand = self.stand_in()
         started = []
         real = subprocess.Popen
@@ -516,7 +516,7 @@ class NoSandboxNoCall(Case):
         self.assertIsNone(answer)
         self.assertEqual(stand.paths, [])
         self.assertIn("sandbox", reason)
-        self.assertIn("not started", reason)
+        self.assertIn(words, reason)
         return started
 
     def test_without_sandbox_exec_codex_is_not_started(self):
@@ -529,7 +529,7 @@ class NoSandboxNoCall(Case):
 
     def test_a_profile_that_cannot_start_refuses_the_step(self):
         with mock.patch.object(codex, "profile", lambda *args: "(version 1)(no such rule)"):
-            self.refused()
+            self.refused("could not start")
 
 
 class DoctorLine(Case):

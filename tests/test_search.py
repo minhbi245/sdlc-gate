@@ -6,173 +6,107 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.support import SENTENCE, WorldTest, load_tests
 
-NAMED_IN_A_COMMAND = (
-    "cat .env",
-    "grep KEY .env",
-    "rg KEY .env",
-    "head -n1 deploy/server.pem",
-    "cat ./credentials.json",
-    "cat deploy/*.pem",
-    "cd deploy && cat server.pem",
-    "sh -c 'cat .env'",
-    "cat .venv/lib/certs/cacert.pem",
-    "cp .env notes.txt",
-)
-STATE_AND_PUBLISHING = (
+NORMAL_COMMANDS = r"""
+git switch -c fix/secrets
+go test ./internal/secrets
+go build ./...
+go vet ./internal/secrets
+curl -s -m 2 http://localhost:39999/api/secrets; true
+grep -n "/secrets" src/a.js
+grep -rn NEEDLE src
+rg -n secrets src
+rg --files -g '*.js'
+find src -name '*.json'
+ls
+ls -la
+ls internal/secrets
+git status --short
+git diff
+git diff HEAD --stat
+git log --oneline -- internal/secrets
+git add -A
+git commit -q --allow-empty -m "fix: load .env and secrets/ later"
+git commit -q --allow-empty -m "private/x is not read"
+git ls-files
+git stash list
+git branch fix/private
+git checkout -q -b feature/private/x
+echo ".env" >> .gitignore
+grep -n ".env" .gitignore
+echo '*.pem' >> .gitignore && cat .gitignore
+test -f .env && echo there
+mkdir -p out && cp src/a.js out/a.js
+sed -n 1,5p README.md
+cat package.json 2>/dev/null; true
+node -e "console.log(1)"
+node src/a.js
+python3 -c 'print("private/x")'
+echo secrets
+printf '%s\n' private/x
+env | grep -c PATH
+wc -l src/a.js
+git show HEAD --stat
+git switch -q -c only
+head -3 go.mod | tail -1
+jq -n '{}'
+rm -f out/a.js
+mv README.md R2.md && mv R2.md README.md
+date > out/d.txt
+cat out/d.txt
+for f in src/*.js; do echo $f; done
+cat internal/secrets/s.go
+grep -n package internal/secrets/s.go
+git commit -q --allow-empty -m 'docs: how to git push and gh pr create'
+git stash push -q; true
+git log --grep 'git push' --oneline
+gh pr list; true
+gh --version
+""".strip().splitlines()
+ALSO_LEFT_ALONE = (
     "git push",
+    "git push origin HEAD",
     "gh pr create",
-    "gh pr merge 1",
-    "gh api -X POST repos/o/r/issues",
-    "echo x > .git/sdlc/x",
-    "rm -rf .git/sdlc",
 )
-NAMED_BY_A_TOOL = (
-    ("Read", {"file_path": ".env"}),
-    ("Edit", {"file_path": ".env"}),
-    ("Write", {"file_path": "deploy/server.pem"}),
-    ("Write", {"file_path": ".git/sdlc/x"}),
-    ("Glob", {"pattern": "**/*.pem"}),
-    ("Glob", {"pattern": "x", "path": ".env"}),
-    ("Grep", {"pattern": "KEY", "path": ".env"}),
-    ("Grep", {"pattern": "KEY", "path": "deploy/server.pem"}),
-    ("Grep", {"pattern": "KEY", "glob": "*.pem"}),
-    ("Grep", {"pattern": "KEY", "glob": ".env*"}),
+FILES = (".env", "private/x", "conf/prod.yml", "secrets/a", "internal/secrets/s.go", "src/a.js")
+WHAT_IS_PROTECTED = (
+    "These layers prevent accidents and are not a lock. Files in never_read, dotenv files and key files are kept out "
+    "of what the plugin sends to Codex and closed to your tests and your program. Claude's own reading is held back by "
+    "the Read rules in .claude/settings.json. A search over the whole repo or a script can still read such a file. For "
+    "git push and gh the lock is GitHub branch protection."
 )
-SECRETS = (".env", "credentials.json", "deploy/server.pem", ".venv/lib/certs/cacert.pem")
 
 
-class Searched(WorldTest):
+def close(data):
+    data.update(never_read=["private", "conf/prod.yml", "secrets/**"])
+
+
+class NormalWork(WorldTest):
+    world_options = {"edit_config": close}
+
     def setUp(self):
         super().setUp()
         self.passes("start", SENTENCE)
+        for name in FILES:
+            self.world.write(name, "x\n")
 
-    def denied(self, tool, **given):
-        result = self.world.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
-        return result and result["hookSpecificOutput"]["permissionDecisionReason"]
+    def said(self, tool, **given):
+        return self.world.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
 
-    def command(self, text):
-        return self.denied("Bash", command=text)
+    def test_no_normal_command_is_refused_while_a_ticket_is_open(self):
+        for command in NORMAL_COMMANDS + list(ALSO_LEFT_ALONE):
+            with self.subTest(command):
+                self.assertIsNone(self.said("Bash", command=command))
 
-    def secrets_in_the_repo(self):
-        for name in SECRETS:
-            self.world.write(name, "KEY in %s\n" % name)
-
-
-WHAT_IS_PROTECTED = (
-    "Protected: files in never_read, dotenv files and key files are kept out of what the plugin sends to Codex, and "
-    "closed to your tests and your program. Not protected: a broad search by Claude can read a secret file inside the "
-    "repo, even one in .gitignore."
-)
+    def test_a_read_of_a_file_is_not_judged_by_the_hook(self):
+        for path in ("internal/secrets/s.go", ".env", "private/x"):
+            with self.subTest(path):
+                self.assertIsNone(self.said("Read", file_path=str(self.world.work / path)))
 
 
-class Told(Searched):
+class Told(WorldTest):
     def test_doctor_says_near_the_top_what_is_protected_and_what_is_not(self):
         lines = self.passes("doctor")["say"].splitlines()
         self.assertEqual(lines[0], WHAT_IS_PROTECTED)
-
-
-class Named(Searched):
-    def test_each_command_that_names_a_protected_thing_is_refused_also_with_errors_thrown_away(self):
-        self.secrets_in_the_repo()
-        for text in NAMED_IN_A_COMMAND + STATE_AND_PUBLISHING:
-            for command in (text, text + " 2>/dev/null"):
-                with self.subTest(command):
-                    self.assertIsNotNone(self.command(command))
-
-    def test_each_tool_that_names_a_protected_file_is_refused(self):
-        self.secrets_in_the_repo()
-        for tool, given in NAMED_BY_A_TOOL:
-            with self.subTest((tool, given)):
-                self.assertIsNotNone(self.denied(tool, **given))
-
-    def test_an_exclude_written_with_an_equals_sign_is_not_taken_for_a_read(self):
-        self.assertIsNone(self.command("rg --glob=!server.pem --glob=!credentials.json KEY ."))
-        self.assertIsNone(self.command("rg -g!server.pem -g!credentials.json KEY ."))
-
-
-ORDINARY = (
-    ("Grep", {"pattern": "x"}),
-    ("Grep", {"pattern": "x", "glob": "*.js"}),
-    ("Grep", {"pattern": "x", "glob": "*.{js,ts}"}),
-    ("Grep", {"pattern": "x", "glob": "**/*.ts"}),
-    ("Grep", {"pattern": "x", "glob": "!node_modules"}),
-    ("Grep", {"pattern": "x", "glob": "!**/dist/**"}),
-    ("Grep", {"pattern": "x", "glob": "*.js *.md"}),
-    ("Grep", {"pattern": "x", "type": "js"}),
-    ("Grep", {"pattern": "x", "path": "src"}),
-    ("Grep", {"pattern": "config.key/name"}),
-    "rg foo",
-    "rg -n foo src",
-    "rg -g '*.js' foo",
-    "rg -g '*.{js,ts}' foo",
-    "rg --type js foo",
-    "rg -t py -i foo",
-    "rg -uu foo",
-    "rg --no-ignore --hidden foo",
-    "rg -l foo .",
-    "rg --files",
-    "rg -g '!dist' foo",
-    "rg -g '!*' -g '*.md' foo",
-    "rg --json foo",
-    "rg --no-heading -n foo",
-    "rg --brand-new-option foo",
-    "rg foo | head -5",
-    "cat report.js | rg foo",
-    "grep -rn foo .",
-    "grep -r foo src",
-    "grep -rn --include='*.js' foo .",
-    "grep -rn --include='*.{js,ts}' foo .",
-    "grep -rn --exclude-dir=node_modules foo .",
-    "grep -rniE 'foo|bar' src",
-    "grep -c foo report.js",
-    "grep -R foo .",
-    "grep -rn config.key/name .",
-    "grep --color=auto -rn foo . | head",
-    "grep -rn 'process.env' src",
-    "find . -name '*.js'",
-    "find . -type f | xargs grep foo",
-    "find src -name '*.json' -exec cat {} +",
-    "find . -name node_modules -prune -o -type f -print",
-    "cat report.js",
-    "cat src/a.js deploy/readme.txt",
-    "cat *.md",
-    "cat package.json | jq '.env.NODE_ENV // 1'",
-    "sed -n 's/config.key/x/p' report.js",
-    "sed 's/\\.key/\\.id/' report.js",
-    "echo api.key/rotate",
-    "git grep foo",
-    "git grep -n foo -- '*.js'",
-    "git grep --untracked foo src",
-    "git log --oneline -5",
-)
-
-
-class NothingToProtect(WorldTest):
-    def test_in_a_repo_without_a_never_read_file_no_ordinary_command_is_refused(self):
-        self.passes("start", SENTENCE)
-        for name in ("src/a.js", "src/b.json", "deploy/readme.txt", "node_modules/pkg/index.js", "dist/out.js"):
-            self.world.write(name, "x\n")
-        self.world.write("package.json", "{}\n")
-        self.world.write(".git/info/exclude", "node_modules/\ndist/\n")
-        self.assertGreaterEqual(len(ORDINARY), 40)
-        for row in ORDINARY:
-            tool, given = row if isinstance(row, tuple) else ("Bash", {"command": row})
-            reason = self.world.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
-            with self.subTest(row):
-                self.assertIsNone(reason)
-
-
-
-class SearchesBesideASecret(Searched):
-    def test_no_search_over_a_folder_is_judged(self):
-        self.secrets_in_the_repo()
-        self.world.write("src/a.js", "x\n")
-        for row in ORDINARY + ("grep -rn KEY .", "rg -u KEY .", "rg -n KEY 2>/dev/null", "grep -r KEY deploy"):
-            tool, given = row if isinstance(row, tuple) else ("Bash", {"command": row})
-            with self.subTest(row):
-                self.assertIsNone(self.denied(tool, **given))
-        self.assertIsNone(self.denied("Grep", pattern="KEY"))
-        self.assertIsNone(self.denied("Grep", pattern="KEY", path="deploy"))
 
 
 if __name__ == "__main__":

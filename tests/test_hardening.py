@@ -494,39 +494,6 @@ class Patterns(WorldTest):
                 config.parse(json.dumps(dict(data, **{field: [pattern]})).encode())
 
 
-class Searches(WorldTest):
-    def denied(self, tool, **given):
-        result = self.world.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
-        return result and result["hookSpecificOutput"]["permissionDecisionReason"]
-
-    def command(self, text):
-        return self.denied("Bash", command=text)
-
-    def setUp(self):
-        super().setUp()
-        self.passes("start", SENTENCE)
-        self.world.write("deploy/readme.txt", "x\n")
-
-    def test_a_search_is_allowed_where_no_secret_file_is(self):
-        self.world.write(".git/info/exclude", "node_modules/\n")
-        self.world.write("node_modules/pkg/deep/.npmrc", "x\n")
-        for text in ("rg X", "grep -r x deploy", "grep X report.js", "grep -rn X . --exclude-dir=node_modules"):
-            self.assertIsNone(self.command(text), text)
-        self.assertIsNone(self.denied("Grep", pattern="x", path="deploy"))
-
-    def test_the_exclude_option_opens_the_search(self):
-        self.world.write("deploy/server.pem", "not a real key\n")
-        for text in ("grep -rn X . --exclude='*.pem'", "grep -rn --exclude-dir=deploy X .", "rg -g '!*.pem' X",
-                     "grep -rn --include='*.js' X ."):
-            self.assertIsNone(self.command(text), text)
-        self.assertIsNone(self.denied("Grep", pattern="x", glob="*.js"))
-
-    def test_more_ways_to_write_a_push_are_refused(self):
-        for text in ("if git push; then echo; fi", "timeout 30s git push", 'out="$(git push)"', "while ! git push; do x; done",
-                     'echo "a $(gh pr merge 1) b"'):
-            self.assertIsNotNone(self.command(text), text)
-
-
 class Starting(WorldTest):
     def test_a_start_that_died_before_the_branch_was_made_can_go_on(self):
         self.passes("start", SENTENCE)

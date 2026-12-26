@@ -9,7 +9,6 @@ from tests.support import ROOT, SENTENCE, load_tests
 from tests.test_door import Ticket
 from tests.test_e2e import CASES, CLEAN, Flow, PythonRun
 from tests.test_rounds import CLEARED, Launches
-from tests.test_search import Searched
 
 from core import config, diffs
 from core.result import Refused
@@ -36,19 +35,6 @@ class OpusS1(unittest.TestCase):
         for field, why in (("never_read", "a never-read file"), ("risky_paths", "a risky path")):
             cfg = parsed(**{field: ["private/**"]})
             self.assertEqual(diffs.forbidden("private/notes.txt", cfg), why)
-
-
-class OpusB1(Searched):
-    def test_opus_b1_common_searches_go_on_in_a_repo_with_a_venv_that_holds_a_pem(self):
-        for name in (".venv/lib/python3.13/site-packages/certifi/cacert.pem", "node_modules/pkg/test/cert.pem"):
-            self.world.write(name, "KEY\n")
-        self.world.write(".git/info/exclude", ".venv/\nnode_modules/\n")
-        for given in ({"type": "py"}, {"glob": "*.{py,toml}"}, {"glob": "**/*.{ts,tsx}"}):
-            with self.subTest(given):
-                self.assertIsNone(self.denied("Grep", pattern="KEY", **given))
-        for text in ("rg -t py KEY", "rg KEY"):
-            with self.subTest(text):
-                self.assertIsNone(self.command(text))
 
 
 class OpusB2(Launches, Flow):
@@ -79,15 +65,6 @@ class ReviewRules(unittest.TestCase):
 
     def test_neon_1_review_rules_listed_in_never_read_are_not_sent(self):
         self.assertNotIn("CONFIDENTIAL_PART", self.sent_with("REVIEW.md"))
-
-
-class Neon2(Searched):
-    def test_neon_2_a_redirection_neither_opens_a_named_file_nor_closes_a_folder_search(self):
-        self.secrets_in_the_repo()
-        for text in ("cat .env 2>/dev/null", "grep KEY .env 2>/dev/null"):
-            with self.subTest(text):
-                self.assertIsNotNone(self.command(text))
-        self.assertIsNone(self.command("rg -n KEY 2>/dev/null"))
 
 
 class OpusNonBlocking1(PythonRun):

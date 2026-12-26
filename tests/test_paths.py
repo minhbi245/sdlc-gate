@@ -1,6 +1,5 @@
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.support import ROOT, SENTENCE, WorldTest, intake_data, load_tests
 
-from core import config, diffs, fence, guard, review, sandbox
+from core import config, diffs, guard, review, sandbox
 from core.gitio import Repo, clean_env
 from core.result import Refused
 
@@ -135,10 +134,6 @@ class Row:
         self.git("reset", "--quiet", "--hard", self.first)
         self.changed_outside = self.change(outside, "outside")
         self.git("reset", "--quiet", "--hard", self.first)
-        folder = self.base / ".git" / "sdlc" / "t"
-        folder.mkdir(parents=True)
-        state = {"branch": "main", "checkout": str(self.base), "phase": "build", "base": self.first}
-        (folder / "state.json").write_text(json.dumps(state))
         self.repo = Repo(self.base)
 
     def git(self, *args):
@@ -221,22 +216,6 @@ class Effects(unittest.TestCase):
             for path in row.outside:
                 self.assertIn("MARK<%s>" % path, read, (row.line, path))
 
-    def test_the_hook_refuses_to_read_a_covered_file_and_only_that(self):
-        for row in self.rows():
-            def refused(tool, **given):
-                return fence.refuse(row.repo, tool, given, str(row.base))
-
-            for path in row.inside + row.outside:
-                wanted = path in row.inside
-                for tool, given in (
-                    ("Read", {"file_path": str(row.base / path)}),
-                    ("Read", {"file_path": path}),
-                    ("Bash", {"command": "cat " + shlex.quote(path)}),
-                    ("Bash", {"command": "head -n1 ./" + shlex.quote(path)}),
-                ):
-                    self.assertEqual(refused(tool, **given) is not None, wanted, (row.line, path, tool, given))
-
-
 class Commands(WorldTest):
     def config_with(self, **lists):
         path = self.world.work / ".sdlc" / "config.json"
@@ -246,10 +225,6 @@ class Commands(WorldTest):
         self.world.commit("config")
         self.world.git(self.world.work, "push", "-q", "origin", "main")
 
-    def denied(self, tool, **given):
-        result = self.world.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
-        return result and result["hookSpecificOutput"]["permissionDecisionReason"]
-
     def test_a_wrong_line_refuses_start_and_shows_in_doctor(self):
         self.config_with(never_read=["/private"])
         self.assertIn('"/private"', self.refused("start", SENTENCE)["reason"])
@@ -257,7 +232,7 @@ class Commands(WorldTest):
         self.assertIn('config on the base: missing', said)
         self.assertIn('"/private"', said)
 
-    def test_a_ticket_whose_pinned_config_has_a_wrong_line_refuses_and_is_never_dropped(self):
+    def test_a_ticket_whose_pinned_config_has_a_wrong_line_refuses_the_next_step(self):
         self.passes("start", SENTENCE)
         self.config_with(never_read=["secret[s]"])
         state_path = self.world.ticket_dir() / "state.json"
@@ -266,10 +241,6 @@ class Commands(WorldTest):
         state.update(base=self.world.git(self.world.work, "rev-parse", "HEAD"), config_digest=config.digest(raw))
         state.update(head=state["base"])
         state_path.write_text(json.dumps(state))
-        for tool, given in (("Read", {"file_path": "report.js"}), ("Grep", {"pattern": "x"}),
-                            ("Bash", {"command": "cat report.js"}), ("Bash", {"command": "sdlc-gate status; cat x"})):
-            self.assertIn('"secret[s]"', self.denied(tool, **given) or "", (tool, given))
-        self.assertIsNone(self.denied("Bash", command="sdlc-gate back intake"))
         handed = self.world.file("i.json", intake_data())
         self.assertIn('"secret[s]"', self.refused("intake", "--file", handed)["reason"])
 
