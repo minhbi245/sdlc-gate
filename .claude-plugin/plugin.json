@@ -1,6 +1,6 @@
 {
   "name": "sdlc",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0-preview.2",
   "description": "Takes one small bug to a tested, reviewed local branch, with a script deciding every step from evidence.",
   "license": "MIT",
   "skills": "./harness/claude/skills/",

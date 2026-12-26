@@ -179,7 +179,7 @@ class Manifests(unittest.TestCase):
     def test_the_manifests_name_the_plugin_and_the_builder_model(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-        self.assertEqual((plugin["name"], plugin["version"]), ("sdlc", "0.1.0-preview.1"))
+        self.assertEqual((plugin["name"], plugin["version"]), ("sdlc", "0.1.0-preview.2"))
         self.assertEqual((market["name"], market["plugins"][0]["source"]), ("sdlc-gate", "./"))
         builder = (ROOT / "harness" / "claude" / "agents" / "builder.md").read_text()
         self.assertIn("model: claude-sonnet-5-6", builder)

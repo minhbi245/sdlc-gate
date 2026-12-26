@@ -1,4 +1,4 @@
-# Guide: sdlc plugin, v0.1.0-preview.1
+# Guide: sdlc plugin, v0.1.0-preview.2
 
 You type one sentence about a small bug. The plugin writes a proposal, waits for your `/ok`, writes a failing test and the fix, has a second model review it, runs your program, and stops with a reviewed branch on your machine. You push and merge.
 
@@ -32,12 +32,12 @@ Two limits in short: **it does not check apps yet**, and **features stop after t
 Do this in a terminal. Local sessions of the Desktop app use the same installation.
 
 ```sh
-claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#v0.1.0-preview.1
+claude plugin marketplace add https://github.com/minhbi245/sdlc-gate.git#v0.1.0-preview.2
 claude plugin install sdlc@sdlc-gate
 claude plugin list
 ```
 
-The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.1`. The part after `#` pins this version, so nothing changes until you decide.
+The list shows `sdlc@sdlc-gate` with version `0.1.0-preview.2`. The part after `#` pins this version, so nothing changes until you decide.
 
 **Terminal, recommended for this preview:** go to the root folder of your repo and run `claude`. Always start in the root: in a subfolder, Claude Code does not read the rules in the `.claude/settings.json` of the repo. To try the sample first, do step 5 up to the command `claude`.
 
@@ -103,7 +103,7 @@ Add `.sdlc/config.json` to your repo and **push it to the default branch**. The 
 | `commands.test` | Runs the whole suite and writes a JUnit report into the folder `$SDLC_OUT` |
 | `commands.junit` | Name of that report inside `$SDLC_OUT` |
 | `test_paths` | Where new test files may go. Existing files under these paths cannot be changed. Tests elsewhere are not protected: add their folders here or to `frozen_paths` |
-| `frozen_paths` | More files a ticket may not touch. The common package files, lock files and test configs are always frozen; the names are in the list `FROZEN` in [core/guard.py](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.1/core/guard.py) |
+| `frozen_paths` | More files a ticket may not touch. The common package files, lock files and test configs are always frozen; the names are in the list `FROZEN` in [core/guard.py](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.2/core/guard.py) |
 | `verify.program` | How to run your program. Leave it out for an app: verify is then BLOCKED and you get a draft |
 | `verify.usage`, `verify.examples` | Tell Codex the options and the exact output, so it can write the expected lines |
 | `verify.skip_paths` | If a ticket changes only these files, a verify without a failure or an open point says SKIPPED in place of PASS |
@@ -128,7 +128,7 @@ Upper and lower case count as the same. A line with a leading `/`, `..`, `~`, a 
 
 `test_paths` and `verify.skip_paths` are read in another way. There, write `test/**` for everything in a folder at the root and `*.md` for a file name at any depth. A folder name alone, such as `test`, covers nothing in it.
 
-For Python there is [examples/config.python.json](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.1/examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
+For Python there is [examples/config.python.json](https://github.com/minhbi245/sdlc-gate/blob/v0.1.0-preview.2/examples/config.python.json). It uses a small runner that comes with the plugin, so you need no extra package. As with `unittest` itself, tests in a subfolder run only if the folder has an `__init__.py`. The runner names the files it leaves out.
 
 ## 5. First run
 
@@ -136,7 +136,7 @@ This makes a small sample repo with one bug, and a second local folder that play
 
 ```sh
 mkdir -p ~/sdlc-try && cd ~/sdlc-try
-git clone --depth 1 --branch v0.1.0-preview.1 https://github.com/minhbi245/sdlc-gate.git plugin
+git clone --depth 1 --branch v0.1.0-preview.2 https://github.com/minhbi245/sdlc-gate.git plugin
 cp -R plugin/examples/first-run sample
 git init --bare -b main origin.git
 cd sample
