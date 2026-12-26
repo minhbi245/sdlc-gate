@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "commands": {
+    "test": "node --test --test-reporter=junit --test-reporter-destination=\"$SDLC_OUT/junit.xml\" 'test/**/*.test.js'",
+    "junit": "junit.xml",
+    "minutes": 5
+  },
+  "test_paths": ["test/**"],
+  "frozen_paths": [],
+  "verify": {
+    "program": ["node", "report.js"],
+    "usage": "node report.js --name TEXT prints one line: Name: TEXT",
+    "examples": ["node report.js --name Red prints Name: Red"],
+    "minutes": 2,
+    "skip_paths": ["docs/**", "*.md"]
+  },
+  "risky_paths": ["src/auth/**", "db/migrations/**"],
+  "never_read": [".env*", "secrets/**"],
+  "allowed_tools": ["claude", "codex"],
+  "codex": {"model": "gpt-6.3-astra", "effort": "high", "minutes": 20}
+}
